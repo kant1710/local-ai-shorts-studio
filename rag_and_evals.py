@@ -4,7 +4,7 @@ import re
 import requests
 
 OLLAMA_BASE = "http://localhost:11434"
-LLM_MODEL = "qwen2.5:3b"
+LLM_MODEL = "qwen2.5:14b"
 EMBED_MODEL = "nomic-embed-text"
 
 VIRAL_BLUEPRINTS = [
