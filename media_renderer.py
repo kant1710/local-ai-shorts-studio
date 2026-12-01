@@ -10,12 +10,16 @@ import numpy as np
 from PIL import Image
 from moviepy import VideoClip  # MoviePy v2
 from character_animator import CharacterAnimator
+import glob
+import json
+import subprocess
 from moviepy import (
     AudioFileClip,
     ColorClip,
     CompositeAudioClip,
     CompositeVideoClip,
     ImageClip,
+    ImageSequenceClip,
     VideoClip,
     afx,
     concatenate_videoclips,
@@ -272,16 +276,51 @@ def draw_viral_captions_on_pil(img: Image.Image, text: str) -> Image.Image:
 
     return img
 
+def render_blender_3d_scene(asset: dict, duration: float, scene_index: int) -> VideoClip:
+    """Renders the 3D block cast & environment in Blender 5.3 and burns captions on top."""
+    fps = 30
+    base_dir = os.path.dirname(asset["image_path"])
+    frames_dir = os.path.join(base_dir, f"blender_scene_{scene_index:02d}")
+    cfg_path = os.path.join(base_dir, f"blender_cfg_{scene_index:02d}.json")
+
+    cfg = {
+        "fps": fps,
+        "duration": duration,
+        "env_style": asset.get("env_style", "nature"),
+        "camera_shot": asset.get("camera_shot", "wide_action"),
+        "bg_image_path": asset.get("image_path", ""),
+        "frames_dir": frames_dir,
+        "cast": asset.get("cast", [{"role": "hero", "action": "talk", "x": 0.0, "y": 0.0}]),
+    }
+    with open(cfg_path, "w", encoding="utf-8") as f:
+        json.dump(cfg, f, indent=2)
+
+    print(f"[Blender 3D] Rendering Scene {scene_index} ({cfg['camera_shot']} | {cfg['env_style']})...")
+    subprocess.run(
+        ["blender", "-b", "-P", "blender_scene_script.py", "--", cfg_path],
+        check=True,
+        stdout=subprocess.DEVNULL,
+    )
+
+    frame_files = sorted(glob.glob(os.path.join(frames_dir, "frame_*.png")))
+    caption_text = asset.get("text", "")
+    if caption_text:
+        for fp in frame_files:
+            img = Image.open(fp).convert("RGB")
+            img = draw_viral_captions_on_pil(img, caption_text)
+            img.save(fp)
+
+    return ImageSequenceClip(frame_files, fps=fps)
+
 
 def compile_final_video(scenes_assets, sfx_map, output_mp4_path):
-    """Stitches HD scenes with 4-way camera motion, impact screen shake, SFX, and BGM."""
+    """Stitches 3D Blender scenes with voiceover, SFX, captions, and background music."""
     video_clips = []
     open_audio_clips = []
 
     for i, asset in enumerate(scenes_assets, start=1):
         voice_clip = AudioFileClip(asset["audio_path"])
         open_audio_clips.append(voice_clip)
-        duration = voice_clip.duration
 
         sfx_type = asset.get("sfx", "none")
         if sfx_type in sfx_map and os.path.exists(sfx_map[sfx_type]):
@@ -291,61 +330,12 @@ def compile_final_video(scenes_assets, sfx_map, output_mp4_path):
         else:
             final_audio = voice_clip
 
-        base_clip = ImageClip(asset["image_path"]).with_duration(duration)
-        motion_mode = i % 4
-
-        # 1. Camera shake on heavy "boom" impacts
-        if sfx_type == "boom":
-            moving_clip = (
-                base_clip
-                .resized(1.12)
-                .with_position(lambda t: (
-                    "center" if t > 0.3 else int(-45 + 16 * math.sin(t * 55)),
-                    "center" if t > 0.3 else int(-80 + 16 * math.cos(t * 55))
-                ))
-            )
-        # 2. Smooth punch-in zoom
-        elif motion_mode == 1:
-            moving_clip = (
-                base_clip
-                .resized(lambda t, d=duration: 1.0 + 0.14 * (t / d))
-                .with_position(("center", "center"))
-            )
-        # 3. Smooth pull-out zoom
-        elif motion_mode == 2:
-            moving_clip = (
-                base_clip
-                .resized(lambda t, d=duration: 1.14 - 0.14 * (t / d))
-                .with_position(("center", "center"))
-            )
-        # 4. Horizontal pan
-                
-        else:
-            direction = 1 if motion_mode == 3 else -1
-            moving_clip = (
-                base_clip
-                .resized(1.12)
-                .with_position(lambda t, d=duration, dir_=direction: (
-                    int(-45 + dir_ * 35 * ((t / d) - 0.5)),
-                    "center"
-                ))
-            )
-
-        # Unindented so the animated character + captions render on ALL 12 scenes
-        print(f"[Compiler] Scene {i}: Overlaying character (action={asset.get('character_action', 'talk')})")
-        moving_clip = overlay_animated_character(
-            bg_clip=moving_clip,
-            voice_audio_clip=voice_clip,
-            action=asset.get("character_action", "talk"),
-            caption_text=asset.get("text", ""),
-            seed=100 + i,
-        )
-        moving_clip = moving_clip.with_audio(final_audio)
-        video_clips.append(moving_clip)
+        scene_clip = render_blender_3d_scene(asset, duration=voice_clip.duration, scene_index=i)
+        scene_clip = scene_clip.with_audio(final_audio)
+        video_clips.append(scene_clip)
 
     print(f"[Compiler] Exporting final 30 FPS HD MP4 to {output_mp4_path}...")
-
-    final_video = concatenate_videoclips(video_clips, method="compose", padding=-0.05)
+    final_video = concatenate_videoclips(video_clips, method="chain")
 
     # Mix subtle background music if bg_music.mp3 exists in the root folder
     if os.path.exists("bg_music.mp3") and os.path.getsize("bg_music.mp3") > 5000 and final_video.audio is not None:
@@ -370,4 +360,3 @@ def compile_final_video(scenes_assets, sfx_map, output_mp4_path):
         vc.close()
     for ac in open_audio_clips:
         ac.close()
-

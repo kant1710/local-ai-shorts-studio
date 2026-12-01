@@ -8,3 +8,8 @@ venv
 .env
 test_files/
 character_rig/
+studio_jobs_3d/
+test_3d_frames/
+old_dir/
+character_rig/
+test_3d_cfg.json

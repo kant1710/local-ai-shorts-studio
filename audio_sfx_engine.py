@@ -45,5 +45,11 @@ async def synthesize_natural_voice(text, out_path):
         clean = "Boom!"
 
     # Uses Microsoft's most natural storyteller voice at energetic Shorts pacing
-    communicate = edge_tts.Communicate(clean, voice="en-US-GuyNeural", rate="+14%", pitch="+4Hz")
+    # communicate = edge_tts.Communicate(clean, voice="en-US-", rate="+14%", pitch="+4Hz")
+    communicate = edge_tts.Communicate(
+        text,
+        voice="en-US-SteffanNeural",  # Crisp, energetic young storyteller voice
+        rate="+26%",                  # Fast viral Shorts pacing (no slow "guide" drag)
+        pitch="+5Hz"
+    )
     await communicate.save(out_path)

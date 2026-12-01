@@ -15,7 +15,7 @@ app = FastAPI(
     version="1.0.0"
 )
 
-JOBS_DIR = "studio_jobs"
+JOBS_DIR = "studio_jobs_3d"
 os.makedirs(JOBS_DIR, exist_ok=True)
 JOBS = {}
 
@@ -71,9 +71,12 @@ async def run_video_pipeline(job_id: str, topic: str):
                 "audio_path": audio_path,
                 "image_path": image_path,
                 "sfx": sfx,
-                "text": text,                  
-                "character_action": action
+                "text": text,
+                "camera_shot": scene.get("camera_shot", "wide_action"),
+                "env_style": scene.get("env_style", "nature"),
+                "cast": scene.get("cast", [{"role": "hero", "action": "talk", "x": 0.0, "y": 0.0}])
             })
+
             JOBS[job_id]["progress"] = f"{idx}/{total} scenes"
 
         # Compile final video

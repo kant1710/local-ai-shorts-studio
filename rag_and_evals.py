@@ -62,31 +62,87 @@ def retrieve_best_blueprint(topic):
     print(f"[RAG] Loaded viral cause-and-effect blueprint (similarity: {best_score:.2f})")
     return best_bp
 
+# def sanitize_scenes(raw_list):
+#     """Cleans mutated JSON keys like '. text:' or 'image_promt' from 3B models."""
+#     cleaned = []
+#     for item in raw_list:
+#         if not isinstance(item, dict):
+#             continue
+#         norm = {re.sub(r"[^a-z_]", "", k.lower()): str(v).strip(" .:") for k, v in item.items()}
+#         text = norm.get("text") or norm.get("voiceover") or ""
+#         img_prompt = norm.get("image_prompt") or norm.get("image_promt") or norm.get("visual_prompt") or text
+#         sfx = norm.get("sfx", "none").lower()
+#         if sfx not in ["boom", "whoosh", "pop", "none"]:
+#             sfx = "whoosh"
+        
+#         action = norm.get("character_action", "talk").lower()
+#         if action not in ["talk", "walk", "run", "excited", "idle"]:
+#             action = "talk"
+
+#         if len(text.split()) >= 4:
+#             cleaned.append({
+#                 "text": text,
+#                 "image_prompt": img_prompt,
+#                 "sfx": sfx,
+#                 "character_action": action
+#             })
+#     return cleaned
+
 def sanitize_scenes(raw_list):
-    """Cleans mutated JSON keys like '. text:' or 'image_promt' from 3B models."""
     cleaned = []
+    valid_roles = {"hero", "friend", "villain", "gorilla", "dog", "cat","elephant", "robot", "alien", "pirate", "wizard", "ninja", "superhero", "detective", "chef", "scientist"}
+    valid_envs = {"pool", "rooftop", "boat", "indoor", "street", "nature"}
+    valid_actions = {
+            "talk", "walk", "run", "chase", "fight", "wrestle",
+            "hug", "handshake", "dive_pool", "jump_building", "fall_down", "excited"
+        }
     for item in raw_list:
         if not isinstance(item, dict):
             continue
-        norm = {re.sub(r"[^a-z_]", "", k.lower()): str(v).strip(" .:") for k, v in item.items()}
-        text = norm.get("text") or norm.get("voiceover") or ""
-        img_prompt = norm.get("image_prompt") or norm.get("image_promt") or norm.get("visual_prompt") or text
-        sfx = norm.get("sfx", "none").lower()
+        text = str(item.get("text") or item.get("voiceover") or "").strip(" .:")
+        # Strip any accidental trailing SFX word so TTS never speaks "whoosh" or "boom"
+        text = re.sub(r"[\s,\-\(\[]*(boom|whoosh|pop)[\)\]]*\.?$", "", text, flags=re.IGNORECASE).strip()
+        img_prompt = str(item.get("image_prompt") or item.get("visual_prompt") or text).strip(" .:")
+        sfx = str(item.get("sfx", "none")).strip().lower()
         if sfx not in ["boom", "whoosh", "pop", "none"]:
             sfx = "whoosh"
-        
-        action = norm.get("character_action", "talk").lower()
-        if action not in ["talk", "walk", "run", "excited", "idle"]:
-            action = "talk"
+
+        camera_shot = str(item.get("camera_shot", "wide_action")).strip().lower()
+        if camera_shot not in ["wide_action", "dramatic_closeup", "low_angle_hero", "side_chase"]:
+            camera_shot = "wide_action"
+
+        env_style = str(item.get("env_style", "nature")).strip().lower()
+        if env_style not in ["indoor", "street", "nature"]:
+            env_style = "nature"
+
+        raw_cast = item.get("cast")
+        cast = []
+        if isinstance(raw_cast, list):
+            for idx, actor in enumerate(raw_cast[:3]):
+                if isinstance(actor, dict):
+                    role = str(actor.get("role", "hero")).lower()
+                    if role not in valid_roles:
+                        role = "hero"
+                    act = str(actor.get("action", "talk")).lower()
+                    if act not in valid_actions:
+                        act = "talk"
+                    x_pos = float(actor.get("x", -0.65 if idx == 0 else 0.75))
+                    y_pos = float(actor.get("y", 0.0 if idx == 0 else 0.8))
+                    cast.append({"role": role, "action": act, "x": x_pos, "y": y_pos})
+        if not cast:
+            cast = [{"role": "hero", "action": "talk", "x": 0.0, "y": 0.0}]
 
         if len(text.split()) >= 4:
             cleaned.append({
                 "text": text,
                 "image_prompt": img_prompt,
                 "sfx": sfx,
-                "character_action": action
+                "camera_shot": camera_shot,
+                "env_style": env_style,
+                "cast": cast
             })
     return cleaned
+
 
 def evaluate_script_with_llm(scenes):
     if len(scenes) < 10:
@@ -126,18 +182,37 @@ def generate_validated_script(topic, max_attempts=4):
     for attempt in range(1, max_attempts + 1):
         print(f"[Generator] Writing 12-scene cause-and-effect script (Attempt {attempt}/{max_attempts})...")
         prompt = f"""
-        Write a hilarious, fast-paced 12-scene YouTube Shorts comedy script about: {topic}.
-        Match the exact rapid cause-and-effect rhythm and JSON structure of this viral example:
-        {example_json}
+        Write a hilarious, fast-paced 12-scene 3D animated YouTube Shorts comedy script about: {topic}.
 
         STRICT RULES:
         1. Output a JSON object with a single key "scenes" containing an array of 12 objects.
-        2. Use ONLY these exact four keys in every object: "text", "image_prompt", "sfx", "character_action".
-        3. Every "text" must be 7 to 12 spoken words. Follow the pattern: Action -> Absurd Consequence -> Bigger Escalation -> Funny Twist Ending.
-        4. Every "image_prompt" must start with "3D Pixar style," and describe ONLY the background location/environment (do NOT describe any people or main character, as our animated character is layered in front).
-        5. "sfx" must be one of: "boom", "whoosh", "pop", or "none".
-        6. "character_action" must be one of: "talk", "walk", "run", "excited", or "idle".
+        2. Every object MUST have these keys:
+           - "text": 7 to 12 spoken words (Action -> Absurd Consequence -> Bigger Escalation -> Funny Twist).
+           - "image_prompt": "3D Pixar style," + background sky/scenery ONLY (no people/animals).
+           - "sfx": "boom", "whoosh", "pop", or "none".
+           - "camera_shot": "wide_action", "dramatic_closeup", "low_angle_hero", or "side_chase".
+           - "env_style": MUST match the scene location from ["pool", "rooftop", "boat", "indoor", "street", "nature"].
+           - "cast": array of 1 to 3 actors from ["hero", "friend", "villain", "gorilla", "dog", "cat","elephant", "robot", "alien", "pirate", "wizard", "ninja", "superhero", "detective", "chef", "scientist"], each with:
+                 {{"role": "hero", "action": "wrestle", "x": -0.45, "y": 0.0}}
+                 where "action" MUST match what happens in the text from:
+                ["talk", "walk", "run", "chase", "fight", "wrestle", "hug", "handshake", "dive_pool", "jump_building", "fall_down", "excited"].
+           - IMPORTANT: Never write "boom", "whoosh", or "pop" inside "text". Put sound effects ONLY in "sfx".
+
         """
+
+        # prompt = f"""
+        # Write a hilarious, fast-paced 12-scene YouTube Shorts comedy script about: {topic}.
+        # Match the exact rapid cause-and-effect rhythm and JSON structure of this viral example:
+        # {example_json}
+
+        # STRICT RULES:
+        # 1. Output a JSON object with a single key "scenes" containing an array of 12 objects.
+        # 2. Use ONLY these exact four keys in every object: "text", "image_prompt", "sfx", "character_action".
+        # 3. Every "text" must be 7 to 12 spoken words. Follow the pattern: Action -> Absurd Consequence -> Bigger Escalation -> Funny Twist Ending.
+        # 4. Every "image_prompt" must start with "3D Pixar style," and describe ONLY the background location/environment (do NOT describe any people or main character, as our animated character is layered in front).
+        # 5. "sfx" must be one of: "boom", "whoosh", "pop", or "none".
+        # 6. "character_action" must be one of: "talk", "walk", "run", "excited", or "idle".
+        # """
 
         r = requests.post(
             f"{OLLAMA_BASE}/api/chat",
@@ -150,12 +225,16 @@ def generate_validated_script(topic, max_attempts=4):
                 "options": {
                     "temperature": 0.75,
                     "repeat_penalty": 1.05,  # Low repeat_penalty prevents corrupted JSON keys!
-                    "num_predict": 1100
+                    "num_predict": 2500
                 }
             },
             timeout=300
         )
-        parsed = json.loads(r.json()["message"]["content"])
+        try:
+            parsed = json.loads(r.json()["message"]["content"])
+        except json.JSONDecodeError as je:
+            print(f"[Generator] JSON truncated/invalid on attempt {attempt} ({je}), retrying...")
+            continue
         raw_list = parsed if isinstance(parsed, list) else next((v for v in parsed.values() if isinstance(v, list)), [])
         scenes = sanitize_scenes(raw_list)
 
