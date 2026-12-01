@@ -11,17 +11,34 @@ VIRAL_BLUEPRINTS = [
     {
         "category": "unstoppable_chaos",
         "example_script": [
-            {"text": "A silverback gorilla in a tuxedo crashed my wedding.", "image_prompt": "3D Pixar style, giant silverback gorilla wearing a black tuxedo bursting through church doors, shocked guests", "sfx": "boom"},
-            {"text": "He sat on the front pew. The pew snapped in half.", "image_prompt": "3D Pixar style, massive gorilla in tuxedo sitting on a wooden church bench that cracks in two pieces", "sfx": "boom"},
-            {"text": "The best man tried to stop him. The gorilla threw him into the fountain.", "image_prompt": "3D Pixar style, groom's best man splashing into a marble water fountain looking shocked, comedy scene", "sfx": "whoosh"},
-            {"text": "Then he marched straight toward our five-tier wedding cake.", "image_prompt": "3D Pixar style, giant gorilla in tuxedo staring hungrily at a tall white wedding cake, dramatic close-up", "sfx": "whoosh"},
-            {"text": "He swallowed the entire cake in one single bite.", "image_prompt": "3D Pixar style, silverback gorilla with giant puffed cheeks covered in white frosting and strawberries", "sfx": "pop"},
-            {"text": "My mother-in-law walked up holding her giant wooden spoon.", "image_prompt": "3D Pixar style, angry grandmother standing in front of a giant gorilla holding a wooden cooking spoon like a sword", "sfx": "whoosh"},
-            {"text": "One tap on the nose, and the gorilla started crying like a baby.", "image_prompt": "3D Pixar style, huge muscular gorilla sitting on the floor crying with big cartoon tears, funny expression", "sfx": "boom"},
-            {"text": "Now he washes our dishes every Sunday to pay for the cake.", "image_prompt": "3D Pixar style, giant gorilla wearing pink rubber gloves washing plates in a sunny kitchen, smiling", "sfx": "pop"}
+            {"text": "A silverback gorilla in a tuxedo crashed my wedding.", "image_prompt": "3D Pixar style, grand church interior with wooden pews and stained glass, dramatic lighting", "sfx": "boom", "character_action": "excited"},
+            {"text": "He sat on the front pew. The pew snapped in half.", "image_prompt": "3D Pixar style, broken wooden church bench inside a sunlit cathedral hall", "sfx": "boom", "character_action": "talk"},
+            {"text": "The best man tried to stop him. The gorilla threw him into the fountain.", "image_prompt": "3D Pixar style, marble water fountain splashing in a sunny courtyard", "sfx": "whoosh", "character_action": "run"},
+            {"text": "Then he marched straight toward our five-tier wedding cake.", "image_prompt": "3D Pixar style, tall five-tier white wedding cake with strawberries on a banquet table", "sfx": "whoosh", "character_action": "walk"},
+            {"text": "He swallowed the entire cake in one single bite.", "image_prompt": "3D Pixar style, messy wedding banquet table covered in white frosting and cake crumbs", "sfx": "pop", "character_action": "excited"},
+            {"text": "My mother-in-law walked up holding her giant wooden spoon.", "image_prompt": "3D Pixar style, dramatic spotlight on a shiny kitchen floor with dramatic shadows", "sfx": "whoosh", "character_action": "walk"},
+            {"text": "One tap on the nose, and the gorilla started crying like a baby.", "image_prompt": "3D Pixar style, quiet wedding reception hall with confetti on the floor", "sfx": "boom", "character_action": "idle"},
+            {"text": "Now he washes our dishes every Sunday to pay for the cake.", "image_prompt": "3D Pixar style, bright sunny kitchen with stacks of clean white plates by a window", "sfx": "pop", "character_action": "talk"}
         ]
     }
 ]
+
+
+# VIRAL_BLUEPRINTS = [
+#     {
+#         "category": "unstoppable_chaos",
+#         "example_script": [
+#             {"text": "A silverback gorilla in a tuxedo crashed my wedding.", "image_prompt": "3D Pixar style, giant silverback gorilla wearing a black tuxedo bursting through church doors, shocked guests", "sfx": "boom"},
+#             {"text": "He sat on the front pew. The pew snapped in half.", "image_prompt": "3D Pixar style, massive gorilla in tuxedo sitting on a wooden church bench that cracks in two pieces", "sfx": "boom"},
+#             {"text": "The best man tried to stop him. The gorilla threw him into the fountain.", "image_prompt": "3D Pixar style, groom's best man splashing into a marble water fountain looking shocked, comedy scene", "sfx": "whoosh"},
+#             {"text": "Then he marched straight toward our five-tier wedding cake.", "image_prompt": "3D Pixar style, giant gorilla in tuxedo staring hungrily at a tall white wedding cake, dramatic close-up", "sfx": "whoosh"},
+#             {"text": "He swallowed the entire cake in one single bite.", "image_prompt": "3D Pixar style, silverback gorilla with giant puffed cheeks covered in white frosting and strawberries", "sfx": "pop"},
+#             {"text": "My mother-in-law walked up holding her giant wooden spoon.", "image_prompt": "3D Pixar style, angry grandmother standing in front of a giant gorilla holding a wooden cooking spoon like a sword", "sfx": "whoosh"},
+#             {"text": "One tap on the nose, and the gorilla started crying like a baby.", "image_prompt": "3D Pixar style, huge muscular gorilla sitting on the floor crying with big cartoon tears, funny expression", "sfx": "boom"},
+#             {"text": "Now he washes our dishes every Sunday to pay for the cake.", "image_prompt": "3D Pixar style, giant gorilla wearing pink rubber gloves washing plates in a sunny kitchen, smiling", "sfx": "pop"}
+#         ]
+#     }
+# ]
 
 def get_embedding(text):
     r = requests.post(
@@ -57,12 +74,17 @@ def sanitize_scenes(raw_list):
         sfx = norm.get("sfx", "none").lower()
         if sfx not in ["boom", "whoosh", "pop", "none"]:
             sfx = "whoosh"
+        
+        action = norm.get("character_action", "talk").lower()
+        if action not in ["talk", "walk", "run", "excited", "idle"]:
+            action = "talk"
 
         if len(text.split()) >= 4:
             cleaned.append({
                 "text": text,
                 "image_prompt": img_prompt,
-                "sfx": sfx
+                "sfx": sfx,
+                "character_action": action
             })
     return cleaned
 
@@ -110,11 +132,13 @@ def generate_validated_script(topic, max_attempts=4):
 
         STRICT RULES:
         1. Output a JSON object with a single key "scenes" containing an array of 12 objects.
-        2. Use ONLY these exact three keys in every object: "text", "image_prompt", "sfx".
+        2. Use ONLY these exact four keys in every object: "text", "image_prompt", "sfx", "character_action".
         3. Every "text" must be 7 to 12 spoken words. Follow the pattern: Action -> Absurd Consequence -> Bigger Escalation -> Funny Twist Ending.
-        4. Every "image_prompt" must start with "3D Pixar style," and describe ONE clear character and action.
+        4. Every "image_prompt" must start with "3D Pixar style," and describe ONLY the background location/environment (do NOT describe any people or main character, as our animated character is layered in front).
         5. "sfx" must be one of: "boom", "whoosh", "pop", or "none".
+        6. "character_action" must be one of: "talk", "walk", "run", "excited", or "idle".
         """
+
         r = requests.post(
             f"{OLLAMA_BASE}/api/chat",
             json={

@@ -56,6 +56,7 @@ async def run_video_pipeline(job_id: str, topic: str):
             text = scene.get("text", "").strip()
             img_prompt = scene.get("image_prompt", text).strip()
             sfx = scene.get("sfx", "none").strip().lower()
+            action = scene.get("character_action", "talk").strip().lower() 
 
             if not text:
                 continue
@@ -69,7 +70,9 @@ async def run_video_pipeline(job_id: str, topic: str):
             rendered_assets.append({
                 "audio_path": audio_path,
                 "image_path": image_path,
-                "sfx": sfx
+                "sfx": sfx,
+                "text": text,                  
+                "character_action": action
             })
             JOBS[job_id]["progress"] = f"{idx}/{total} scenes"
 
