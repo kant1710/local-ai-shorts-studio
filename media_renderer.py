@@ -203,28 +203,23 @@ def add_viral_captions(image_path, text, output_path):
 
 
 def render_scene_frame(prompt, caption_text, out_path, scene_idx=1, total_scenes=1):
-    """Renders a crisp 768x1344 SDXL frame in ~2 seconds on RTX 5070."""
+    """Renders a crisp 768x1344 SDXL atmospheric backdrop with zero characters or artifacts."""
     if os.path.exists(out_path):
         return out_path
 
     pipe = get_diffusion_pipeline()
     device = "cuda" if torch.cuda.is_available() else "cpu"
 
-    # neg_prompt = (
-    #     "deformed, extra limbs, extra fingers, mutated hands, extra eyes, ugly, blurry, "
-    #     "bad anatomy, disfigured, text, watermark, split screen, crowd, lowres, worst quality"
-    # )
     neg_prompt = (
-        "person, people, human, man, woman, child, character, face, deformed, extra limbs, "
-        "ugly, blurry, text, watermark, split screen, crowd, lowres, worst quality"
+        "person, people, human, man, woman, boy, girl, child, crowd, character, face, portrait, "
+        "animal, dog, cat, gorilla, monster, robot, statue, silhouette, hands, limbs, "
+        "text, watermark, logo, signature, frame, border, split screen, collage, "
+        "blurry, out of focus, lowres, pixelated, jpeg artifacts, overexposed, noisy"
     )
-    # styled_prompt = (
-    #     f"{prompt[:180]}, Disney Pixar 3D animation movie still, soft volumetric studio lighting, "
-    #     "subsurface scattering, octane render, expressive eyes, vivid colors, sharp focus, 8k"
-    # )
     styled_prompt = (
-        f"{prompt[:180]}, empty background scenery, no people, Disney Pixar 3D environment art, "
-        "soft volumetric studio lighting, octane render, vivid colors, sharp focus, 8k"
+        f"{prompt[:180]}, wide establishing landscape background only, completely empty scene with no inhabitants, "
+        "Pixar and DreamWorks 3D animated film environment art, Unreal Engine 5 Lumen global illumination, "
+        "volumetric god rays, rich atmospheric depth, crisp architectural and natural textures, cinematic color grading, 8k"
     )
 
     generator = torch.Generator(device=device).manual_seed(42 + int(scene_idx))
@@ -238,14 +233,9 @@ def render_scene_frame(prompt, caption_text, out_path, scene_idx=1, total_scenes
         generator=generator
     )
     raw_img = next(iter(out.images))
-    # raw_path = out_path.replace(".jpg", "_raw.jpg")
-    # raw_img.save(raw_path, quality=95)
-
-    # add_viral_captions(raw_path, caption_text, out_path)
-    # if os.path.exists(raw_path):
-    #     os.remove(raw_path)
     raw_img.save(out_path, quality=95)
     return out_path
+
 
 def draw_viral_captions_on_pil(img: Image.Image, text: str) -> Image.Image:
     """Burns high-contrast yellow/white Impact captions onto a PIL RGBA/RGB image."""
@@ -276,26 +266,30 @@ def draw_viral_captions_on_pil(img: Image.Image, text: str) -> Image.Image:
 
     return img
 
+import shutil
+
 def render_blender_3d_scene(asset: dict, duration: float, scene_index: int) -> VideoClip:
-    """Renders the 3D block cast & environment in Blender 5.3 and burns captions on top."""
-    fps = 30
-    base_dir = os.path.dirname(asset["image_path"])
+    fps = 24
+    base_dir = asset["assets_dir"]
     frames_dir = os.path.join(base_dir, f"blender_scene_{scene_index:02d}")
     cfg_path = os.path.join(base_dir, f"blender_cfg_{scene_index:02d}.json")
 
+    
     cfg = {
         "fps": fps,
         "duration": duration,
-        "env_style": asset.get("env_style", "nature"),
+        "room_mode": asset.get("room_mode", "indoor"),
         "camera_shot": asset.get("camera_shot", "wide_action"),
-        "bg_image_path": asset.get("image_path", ""),
+        "stunt_event": asset.get("stunt_event", "talk"),
+        "prop": asset.get("prop", "none"),
         "frames_dir": frames_dir,
-        "cast": asset.get("cast", [{"role": "hero", "action": "talk", "x": 0.0, "y": 0.0}]),
+        "actors": asset.get("actors", []),
     }
     with open(cfg_path, "w", encoding="utf-8") as f:
         json.dump(cfg, f, indent=2)
 
-    print(f"[Blender 3D] Rendering Scene {scene_index} ({cfg['camera_shot']} | {cfg['env_style']})...")
+    print(f"[Blender 3D] Rendering Scene {scene_index} ({cfg['camera_shot']} | {cfg['room_mode']} | event={cfg['stunt_event']} | prop={cfg['prop']})...")
+
     subprocess.run(
         ["blender", "-b", "-P", "blender_scene_script.py", "--", cfg_path],
         check=True,
@@ -310,13 +304,14 @@ def render_blender_3d_scene(asset: dict, duration: float, scene_index: int) -> V
             img = draw_viral_captions_on_pil(img, caption_text)
             img.save(fp)
 
-    return ImageSequenceClip(frame_files, fps=fps)
+    return ImageSequenceClip(frame_files, fps=fps), frames_dir
 
 
 def compile_final_video(scenes_assets, sfx_map, output_mp4_path):
-    """Stitches 3D Blender scenes with voiceover, SFX, captions, and background music."""
+    unload_diffusion_pipeline()
     video_clips = []
     open_audio_clips = []
+    temp_dirs = []
 
     for i, asset in enumerate(scenes_assets, start=1):
         voice_clip = AudioFileClip(asset["audio_path"])
@@ -330,14 +325,14 @@ def compile_final_video(scenes_assets, sfx_map, output_mp4_path):
         else:
             final_audio = voice_clip
 
-        scene_clip = render_blender_3d_scene(asset, duration=voice_clip.duration, scene_index=i)
+        scene_clip, f_dir = render_blender_3d_scene(asset, duration=voice_clip.duration, scene_index=i)
+        temp_dirs.append(f_dir)
         scene_clip = scene_clip.with_audio(final_audio)
         video_clips.append(scene_clip)
 
-    print(f"[Compiler] Exporting final 30 FPS HD MP4 to {output_mp4_path}...")
+    print(f"[Compiler] Exporting final 24 FPS HD MP4 to {output_mp4_path}...")
     final_video = concatenate_videoclips(video_clips, method="chain")
 
-    # Mix subtle background music if bg_music.mp3 exists in the root folder
     if os.path.exists("bg_music.mp3") and os.path.getsize("bg_music.mp3") > 5000 and final_video.audio is not None:
         bg_music = AudioFileClip("bg_music.mp3").with_volume_scaled(0.12)
         if bg_music.duration < final_video.duration:
@@ -349,7 +344,7 @@ def compile_final_video(scenes_assets, sfx_map, output_mp4_path):
 
     final_video.write_videofile(
         output_mp4_path,
-        fps=30,
+        fps=24,
         codec="libx264",
         audio_codec="aac",
         logger=None
@@ -360,3 +355,6 @@ def compile_final_video(scenes_assets, sfx_map, output_mp4_path):
         vc.close()
     for ac in open_audio_clips:
         ac.close()
+    for d in temp_dirs:
+        shutil.rmtree(d, ignore_errors=True)
+

@@ -9,36 +9,61 @@ EMBED_MODEL = "nomic-embed-text"
 
 VIRAL_BLUEPRINTS = [
     {
-        "category": "unstoppable_chaos",
+        "category": "xenost_continuous_story",
+        "description": "Brother who cannot feel pain, continuous story arc with bike crash, fire, table slam, bully confrontation, and emotional twist",
         "example_script": [
-            {"text": "A silverback gorilla in a tuxedo crashed my wedding.", "image_prompt": "3D Pixar style, grand church interior with wooden pews and stained glass, dramatic lighting", "sfx": "boom", "character_action": "excited"},
-            {"text": "He sat on the front pew. The pew snapped in half.", "image_prompt": "3D Pixar style, broken wooden church bench inside a sunlit cathedral hall", "sfx": "boom", "character_action": "talk"},
-            {"text": "The best man tried to stop him. The gorilla threw him into the fountain.", "image_prompt": "3D Pixar style, marble water fountain splashing in a sunny courtyard", "sfx": "whoosh", "character_action": "run"},
-            {"text": "Then he marched straight toward our five-tier wedding cake.", "image_prompt": "3D Pixar style, tall five-tier white wedding cake with strawberries on a banquet table", "sfx": "whoosh", "character_action": "walk"},
-            {"text": "He swallowed the entire cake in one single bite.", "image_prompt": "3D Pixar style, messy wedding banquet table covered in white frosting and cake crumbs", "sfx": "pop", "character_action": "excited"},
-            {"text": "My mother-in-law walked up holding her giant wooden spoon.", "image_prompt": "3D Pixar style, dramatic spotlight on a shiny kitchen floor with dramatic shadows", "sfx": "whoosh", "character_action": "walk"},
-            {"text": "One tap on the nose, and the gorilla started crying like a baby.", "image_prompt": "3D Pixar style, quiet wedding reception hall with confetti on the floor", "sfx": "boom", "character_action": "idle"},
-            {"text": "Now he washes our dishes every Sunday to pay for the cake.", "image_prompt": "3D Pixar style, bright sunny kitchen with stacks of clean white plates by a window", "sfx": "pop", "character_action": "talk"}
+            {
+                "text": "My little brother Leo was born completely unable to feel pain.",
+                "sfx": "boom",
+                "camera_shot": "dramatic_closeup",
+                "room_mode": "indoor",
+                "stunt_event": "talk",
+                "prop": "table",
+                "actors": [
+                    {"role": "brother", "start_face": "happy", "impact_face": "happy"},
+                    {"role": "hero", "start_face": "shocked", "impact_face": "shocked"}
+                ]
+            },
+            {
+                "text": "He accidentally touched a burning stove flame and just laughed.",
+                "sfx": "whoosh",
+                "camera_shot": "wide_action",
+                "room_mode": "indoor",
+                "stunt_event": "fire_burn",
+                "prop": "fire_table",
+                "actors": [
+                    {"role": "brother", "start_face": "happy", "impact_face": "laughing"},
+                    {"role": "mom", "start_face": "shocked", "impact_face": "crying"}
+                ]
+            },
+            {
+                "text": "Outside school, a bully sped a bicycle straight into Leo's back.",
+                "sfx": "boom",
+                "camera_shot": "side_chase",
+                "room_mode": "street",
+                "stunt_event": "bike_crash",
+                "prop": "bike",
+                "actors": [
+                    {"role": "brother", "start_face": "happy", "impact_face": "numb"},
+                    {"role": "bully", "start_face": "angry", "impact_face": "shocked"}
+                ]
+            },
+            {
+                "text": "Leo stood right back up smiling while the bully ran away terrified.",
+                "sfx": "pop",
+                "camera_shot": "low_angle_hero",
+                "room_mode": "street",
+                "stunt_event": "hero_stand",
+                "prop": "none",
+                "actors": [
+                    {"role": "brother", "start_face": "numb", "impact_face": "laughing"},
+                    {"role": "bully", "start_face": "shocked", "impact_face": "crying"}
+                ]
+            }
         ]
     }
 ]
 
-
-# VIRAL_BLUEPRINTS = [
-#     {
-#         "category": "unstoppable_chaos",
-#         "example_script": [
-#             {"text": "A silverback gorilla in a tuxedo crashed my wedding.", "image_prompt": "3D Pixar style, giant silverback gorilla wearing a black tuxedo bursting through church doors, shocked guests", "sfx": "boom"},
-#             {"text": "He sat on the front pew. The pew snapped in half.", "image_prompt": "3D Pixar style, massive gorilla in tuxedo sitting on a wooden church bench that cracks in two pieces", "sfx": "boom"},
-#             {"text": "The best man tried to stop him. The gorilla threw him into the fountain.", "image_prompt": "3D Pixar style, groom's best man splashing into a marble water fountain looking shocked, comedy scene", "sfx": "whoosh"},
-#             {"text": "Then he marched straight toward our five-tier wedding cake.", "image_prompt": "3D Pixar style, giant gorilla in tuxedo staring hungrily at a tall white wedding cake, dramatic close-up", "sfx": "whoosh"},
-#             {"text": "He swallowed the entire cake in one single bite.", "image_prompt": "3D Pixar style, silverback gorilla with giant puffed cheeks covered in white frosting and strawberries", "sfx": "pop"},
-#             {"text": "My mother-in-law walked up holding her giant wooden spoon.", "image_prompt": "3D Pixar style, angry grandmother standing in front of a giant gorilla holding a wooden cooking spoon like a sword", "sfx": "whoosh"},
-#             {"text": "One tap on the nose, and the gorilla started crying like a baby.", "image_prompt": "3D Pixar style, huge muscular gorilla sitting on the floor crying with big cartoon tears, funny expression", "sfx": "boom"},
-#             {"text": "Now he washes our dishes every Sunday to pay for the cake.", "image_prompt": "3D Pixar style, giant gorilla wearing pink rubber gloves washing plates in a sunny kitchen, smiling", "sfx": "pop"}
-#         ]
-#     }
-# ]
 
 def get_embedding(text):
     r = requests.post(
@@ -49,60 +74,38 @@ def get_embedding(text):
     r.raise_for_status()
     return r.json()["embedding"]
 
+
 def cosine_similarity(v1, v2):
     dot = sum(a * b for a, b in zip(v1, v2))
     norm1 = math.sqrt(sum(a * a for a in v1))
     norm2 = math.sqrt(sum(b * b for b in v2))
     return dot / (norm1 * norm2 + 1e-9)
 
+
 def retrieve_best_blueprint(topic):
     topic_vec = get_embedding(topic)
-    best_bp = next(iter(VIRAL_BLUEPRINTS))
-    best_score = cosine_similarity(topic_vec, get_embedding(topic))
-    print(f"[RAG] Loaded viral cause-and-effect blueprint (similarity: {best_score:.2f})")
+    best_bp = VIRAL_BLUEPRINTS[0]
+    best_score = cosine_similarity(topic_vec, get_embedding(best_bp["description"]))
+    print(f"[RAG] Loaded Xenost continuous-story blueprint (similarity: {best_score:.2f})")
     return best_bp
 
-# def sanitize_scenes(raw_list):
-#     """Cleans mutated JSON keys like '. text:' or 'image_promt' from 3B models."""
-#     cleaned = []
-#     for item in raw_list:
-#         if not isinstance(item, dict):
-#             continue
-#         norm = {re.sub(r"[^a-z_]", "", k.lower()): str(v).strip(" .:") for k, v in item.items()}
-#         text = norm.get("text") or norm.get("voiceover") or ""
-#         img_prompt = norm.get("image_prompt") or norm.get("image_promt") or norm.get("visual_prompt") or text
-#         sfx = norm.get("sfx", "none").lower()
-#         if sfx not in ["boom", "whoosh", "pop", "none"]:
-#             sfx = "whoosh"
-        
-#         action = norm.get("character_action", "talk").lower()
-#         if action not in ["talk", "walk", "run", "excited", "idle"]:
-#             action = "talk"
-
-#         if len(text.split()) >= 4:
-#             cleaned.append({
-#                 "text": text,
-#                 "image_prompt": img_prompt,
-#                 "sfx": sfx,
-#                 "character_action": action
-#             })
-#     return cleaned
 
 def sanitize_scenes(raw_list):
     cleaned = []
-    valid_roles = {"hero", "friend", "villain", "gorilla", "dog", "cat","elephant", "robot", "alien", "pirate", "wizard", "ninja", "superhero", "detective", "chef", "scientist"}
-    valid_envs = {"pool", "rooftop", "boat", "indoor", "street", "nature"}
-    valid_actions = {
-            "talk", "walk", "run", "chase", "fight", "wrestle",
-            "hug", "handshake", "dive_pool", "jump_building", "fall_down", "excited"
-        }
+    valid_faces = {"happy", "laughing", "shocked", "angry", "crying", "numb"}
+    valid_events = {
+        "talk", "walk", "run", "bike_crash", "fire_burn", "table_slam",
+        "punch_hit", "hug", "fall_down", "hero_stand"
+    }
+    valid_props = {"none", "table", "fire_table", "bike", "car", "pool", "tree", "bed"}
+    valid_animals = {"gorilla", "dog", "cat", "wolf"}
+
     for item in raw_list:
         if not isinstance(item, dict):
             continue
         text = str(item.get("text") or item.get("voiceover") or "").strip(" .:")
-        # Strip any accidental trailing SFX word so TTS never speaks "whoosh" or "boom"
         text = re.sub(r"[\s,\-\(\[]*(boom|whoosh|pop)[\)\]]*\.?$", "", text, flags=re.IGNORECASE).strip()
-        img_prompt = str(item.get("image_prompt") or item.get("visual_prompt") or text).strip(" .:")
+
         sfx = str(item.get("sfx", "none")).strip().lower()
         if sfx not in ["boom", "whoosh", "pop", "none"]:
             sfx = "whoosh"
@@ -111,53 +114,63 @@ def sanitize_scenes(raw_list):
         if camera_shot not in ["wide_action", "dramatic_closeup", "low_angle_hero", "side_chase"]:
             camera_shot = "wide_action"
 
-        env_style = str(item.get("env_style", "nature")).strip().lower()
-        if env_style not in ["indoor", "street", "nature"]:
-            env_style = "nature"
+        room_mode = str(item.get("room_mode", "indoor")).strip().lower()
+        if room_mode not in ["indoor", "street", "outdoor"]:
+            room_mode = "indoor"
 
-        raw_cast = item.get("cast")
-        cast = []
-        if isinstance(raw_cast, list):
-            for idx, actor in enumerate(raw_cast[:3]):
-                if isinstance(actor, dict):
-                    role = str(actor.get("role", "hero")).lower()
-                    if role not in valid_roles:
-                        role = "hero"
-                    act = str(actor.get("action", "talk")).lower()
-                    if act not in valid_actions:
-                        act = "talk"
-                    x_pos = float(actor.get("x", -0.65 if idx == 0 else 0.75))
-                    y_pos = float(actor.get("y", 0.0 if idx == 0 else 0.8))
-                    cast.append({"role": role, "action": act, "x": x_pos, "y": y_pos})
-        if not cast:
-            cast = [{"role": "hero", "action": "talk", "x": 0.0, "y": 0.0}]
+        event = str(item.get("stunt_event", "talk")).strip().lower()
+        if event not in valid_events:
+            event = "talk"
+
+        prop = str(item.get("prop", "none")).strip().lower()
+        if prop not in valid_props:
+            prop = "none"
+
+        raw_actors = item.get("actors") or item.get("cast")
+        actors = []
+        if isinstance(raw_actors, list):
+            for a in raw_actors[:2]:
+                if isinstance(a, dict):
+                    role = re.sub(r"[^a-z_]", "", str(a.get("role", "hero")).lower()) or "hero"
+                    sf = str(a.get("start_face", "happy")).lower()
+                    if sf not in valid_faces:
+                        sf = "happy"
+                    imf = str(a.get("impact_face", sf)).lower()
+                    if imf not in valid_faces:
+                        imf = sf
+                    actors.append({
+                        "role": role,
+                        "is_animal": role in valid_animals,
+                        "start_face": sf,
+                        "impact_face": imf
+                    })
+        if not actors:
+            actors = [{"role": "hero", "is_animal": False, "start_face": "happy", "impact_face": "shocked"}]
 
         if len(text.split()) >= 4:
             cleaned.append({
                 "text": text,
-                "image_prompt": img_prompt,
                 "sfx": sfx,
                 "camera_shot": camera_shot,
-                "env_style": env_style,
-                "cast": cast
+                "room_mode": room_mode,
+                "stunt_event": event,
+                "prop": prop,
+                "actors": actors
             })
     return cleaned
 
 
-def evaluate_script_with_llm(scenes):
-    if len(scenes) < 10:
-        return {"passed": False, "score": 2, "reason": f"Only {len(scenes)} valid scenes parsed (need at least 10)."}
-
-    prefixes = [" ".join(s["text"].lower().split()[:3]) for s in scenes]
-    if len(set(prefixes)) < len(prefixes) * 0.8:
-        return {"passed": False, "score": 3, "reason": "Repetitive sentence openings detected."}
+def evaluate_script_with_llm(scenes, num_scenes=6):
+    min_required = max(3, num_scenes - 1)
+    if len(scenes) < min_required:
+        return {"passed": False, "score": 2, "reason": f"Only {len(scenes)} valid scenes parsed (need {min_required})."}
 
     eval_prompt = f"""
-    Grade this YouTube Shorts comedy script from 1 to 10:
+    Grade this {len(scenes)}-scene YouTube Shorts story from 1 to 10:
     {json.dumps(scenes)}
 
-    Does it have a strong hook in Scene 1, funny cause-and-effect escalation, and a punchline ending?
-    Return ONLY a JSON object: {{"score": 8, "reason": "Funny escalation and clear ending"}}
+    Check if all scenes connect into ONE continuous story (NOT disconnected random examples) with a strong hook and twist ending.
+    Return ONLY a JSON object: {{"score": 8, "reason": "Connected story arc with strong twist"}}
     """
     r = requests.post(
         f"{OLLAMA_BASE}/api/chat",
@@ -175,45 +188,36 @@ def evaluate_script_with_llm(scenes):
     score = int(result.get("score", 6))
     return {"passed": score >= 7, "score": score, "reason": result.get("reason", "OK")}
 
-def generate_validated_script(topic, max_attempts=4):
+
+def generate_validated_script(topic, num_scenes=6, max_attempts=4):
     bp = retrieve_best_blueprint(topic)
     example_json = json.dumps(bp["example_script"], indent=2)
+    eval_report = {"passed": False, "score": 0, "reason": "Failed to generate valid JSON."}
 
     for attempt in range(1, max_attempts + 1):
-        print(f"[Generator] Writing 12-scene cause-and-effect script (Attempt {attempt}/{max_attempts})...")
+        print(f"[Generator] Writing {num_scenes}-scene continuous Xenost story (Attempt {attempt}/{max_attempts})...")
         prompt = f"""
-        Write a hilarious, fast-paced 12-scene 3D animated YouTube Shorts comedy script about: {topic}.
+        You are an elite YouTube Shorts 3D animation writer & director (like Xenost).
+        Write ONE continuous, emotional, high-stakes {num_scenes}-scene story about: {topic}.
+        CRITICAL: Every scene must directly continue the exact same plot and characters from Scene 1 to Scene {num_scenes} (Setup -> Escalating Danger -> Climax -> Twist Ending). Never write disconnected random examples!
+        Follow this exact compact JSON schema:
+        {example_json}
 
         STRICT RULES:
-        1. Output a JSON object with a single key "scenes" containing an array of 12 objects.
-        2. Every object MUST have these keys:
-           - "text": 7 to 12 spoken words (Action -> Absurd Consequence -> Bigger Escalation -> Funny Twist).
-           - "image_prompt": "3D Pixar style," + background sky/scenery ONLY (no people/animals).
+        1. Output JSON with key "scenes" containing {num_scenes} objects. Never copy the example text.
+        2. Each scene MUST include:
+           - "text": 7 to 12 spoken words for the off-screen narrator (NEVER write "boom", "whoosh", or "pop").
            - "sfx": "boom", "whoosh", "pop", or "none".
            - "camera_shot": "wide_action", "dramatic_closeup", "low_angle_hero", or "side_chase".
-           - "env_style": MUST match the scene location from ["pool", "rooftop", "boat", "indoor", "street", "nature"].
-           - "cast": array of 1 to 3 actors from ["hero", "friend", "villain", "gorilla", "dog", "cat","elephant", "robot", "alien", "pirate", "wizard", "ninja", "superhero", "detective", "chef", "scientist"], each with:
-                 {{"role": "hero", "action": "wrestle", "x": -0.45, "y": 0.0}}
-                 where "action" MUST match what happens in the text from:
-                ["talk", "walk", "run", "chase", "fight", "wrestle", "hug", "handshake", "dive_pool", "jump_building", "fall_down", "excited"].
-           - IMPORTANT: Never write "boom", "whoosh", or "pop" inside "text". Put sound effects ONLY in "sfx".
-
+           - "room_mode": "indoor", "street", or "outdoor".
+           - "stunt_event": MUST match the physical action in "text" from:
+             ["talk", "walk", "run", "bike_crash", "fire_burn", "table_slam", "punch_hit", "hug", "fall_down", "hero_stand"].
+           - "prop": MUST match the object in "text" from:
+             ["none", "table", "fire_table", "bike", "car", "pool", "tree", "bed"].
+           - "actors": array of 1 to 2 characters (e.g. "hero", "brother", "mom", "bully", "boss", "dog", "gorilla") with:
+             {{"role": "brother", "start_face": "happy", "impact_face": "laughing"}}
+             where "start_face" and "impact_face" are chosen from: ["happy", "laughing", "shocked", "angry", "crying", "numb"].
         """
-
-        # prompt = f"""
-        # Write a hilarious, fast-paced 12-scene YouTube Shorts comedy script about: {topic}.
-        # Match the exact rapid cause-and-effect rhythm and JSON structure of this viral example:
-        # {example_json}
-
-        # STRICT RULES:
-        # 1. Output a JSON object with a single key "scenes" containing an array of 12 objects.
-        # 2. Use ONLY these exact four keys in every object: "text", "image_prompt", "sfx", "character_action".
-        # 3. Every "text" must be 7 to 12 spoken words. Follow the pattern: Action -> Absurd Consequence -> Bigger Escalation -> Funny Twist Ending.
-        # 4. Every "image_prompt" must start with "3D Pixar style," and describe ONLY the background location/environment (do NOT describe any people or main character, as our animated character is layered in front).
-        # 5. "sfx" must be one of: "boom", "whoosh", "pop", or "none".
-        # 6. "character_action" must be one of: "talk", "walk", "run", "excited", or "idle".
-        # """
-
         r = requests.post(
             f"{OLLAMA_BASE}/api/chat",
             json={
@@ -224,8 +228,9 @@ def generate_validated_script(topic, max_attempts=4):
                 "keep_alive": 0,
                 "options": {
                     "temperature": 0.75,
-                    "repeat_penalty": 1.05,  # Low repeat_penalty prevents corrupted JSON keys!
-                    "num_predict": 2500
+                    "repeat_penalty": 1.05,
+                    "num_ctx": 4096,
+                    "num_predict": 2200
                 }
             },
             timeout=300
@@ -233,15 +238,16 @@ def generate_validated_script(topic, max_attempts=4):
         try:
             parsed = json.loads(r.json()["message"]["content"])
         except json.JSONDecodeError as je:
-            print(f"[Generator] JSON truncated/invalid on attempt {attempt} ({je}), retrying...")
+            print(f"[Generator] JSON invalid on attempt {attempt} ({je}), retrying...")
             continue
+
         raw_list = parsed if isinstance(parsed, list) else next((v for v in parsed.values() if isinstance(v, list)), [])
         scenes = sanitize_scenes(raw_list)
 
-        eval_report = evaluate_script_with_llm(scenes)
+        eval_report = evaluate_script_with_llm(scenes, num_scenes=num_scenes)
         print(f"[Eval] Score: {eval_report['score']}/10 | Scenes: {len(scenes)} | Reason: {eval_report['reason']}")
 
         if eval_report["passed"]:
-            return scenes[:12], eval_report
+            return scenes[:num_scenes], eval_report
 
     raise RuntimeError(f"Script failed Eval after {max_attempts} attempts: {eval_report['reason']}")

@@ -48,8 +48,9 @@ async def synthesize_natural_voice(text, out_path):
     # communicate = edge_tts.Communicate(clean, voice="en-US-", rate="+14%", pitch="+4Hz")
     communicate = edge_tts.Communicate(
         text,
-        voice="en-US-SteffanNeural",  # Crisp, energetic young storyteller voice
-        rate="+26%",                  # Fast viral Shorts pacing (no slow "guide" drag)
-        pitch="+5Hz"
+        voice="en-US-BrianMultilingualNeural",
+        rate="+16%",
+        pitch="+2Hz"
     )
     await communicate.save(out_path)
+    return out_path

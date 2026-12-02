@@ -11,75 +11,73 @@ from rag_and_evals import generate_validated_script
 
 app = FastAPI(
     title="Local AI Shorts Studio API",
-    description="RAG + LLM-as-a-Judge + Local Diffusion Short-Form Video Pipeline",
-    version="1.0.0"
+    description="RAG + LLM-as-a-Judge + SDXL + 3D Blender Short-Form Video Pipeline",
+    version="2.0.0"
 )
 
-JOBS_DIR = "studio_jobs_3d"
+JOBS_DIR = "studio_jobs_updated"
 os.makedirs(JOBS_DIR, exist_ok=True)
 JOBS = {}
 
 
 class VideoRequest(BaseModel):
-    topic: str = "a silverback gorilla in a tuxedo crashes my wedding and eats the cake"
+    topic: str = "my little brother cannot feel any physical pain and a bike hits him from behind"
+    num_scenes: int = 6
+
 
 
 class BatchRequest(BaseModel):
     topics: list[str]
+    num_scenes: int = 12
 
 
-async def run_video_pipeline(job_id: str, topic: str):
+async def run_video_pipeline(job_id: str, topic: str, num_scenes: int = 6):
     job_folder = os.path.join(JOBS_DIR, job_id)
     assets_folder = os.path.join(job_folder, "assets")
     os.makedirs(assets_folder, exist_ok=True)
 
     try:
-        # Ensure DreamShaper is unloaded so Ollama has full RAM for RAG + Evals
         unload_diffusion_pipeline()
 
         JOBS[job_id]["status"] = "generating_and_evaluating_script"
-        scenes, eval_report = generate_validated_script(topic)
+        scenes, eval_report = generate_validated_script(topic, num_scenes=num_scenes)
         JOBS[job_id]["eval_report"] = eval_report
 
         with open(os.path.join(job_folder, "validated_script.json"), "w", encoding="utf-8") as f:
             json.dump({"topic": topic, "eval": eval_report, "scenes": scenes}, f, indent=2)
 
-        # Prepare procedural sound effects
         sfx_map = ensure_sfx_assets()
 
-        # Generate voiceovers & high-detail 3D frames
         JOBS[job_id]["status"] = "rendering_audio_and_frames"
         rendered_assets = []
         total = len(scenes)
 
         for idx, scene in enumerate(scenes, start=1):
             text = scene.get("text", "").strip()
-            img_prompt = scene.get("image_prompt", text).strip()
             sfx = scene.get("sfx", "none").strip().lower()
-            action = scene.get("character_action", "talk").strip().lower() 
 
             if not text:
                 continue
 
             audio_path = os.path.join(assets_folder, f"voice_{idx:02d}.mp3")
-            image_path = os.path.join(assets_folder, f"frame_{idx:02d}.jpg")
-
             await synthesize_natural_voice(text, audio_path)
-            render_scene_frame(img_prompt, text, image_path, idx, total)
 
             rendered_assets.append({
+                "assets_dir": assets_folder,
                 "audio_path": audio_path,
-                "image_path": image_path,
                 "sfx": sfx,
                 "text": text,
                 "camera_shot": scene.get("camera_shot", "wide_action"),
-                "env_style": scene.get("env_style", "nature"),
-                "cast": scene.get("cast", [{"role": "hero", "action": "talk", "x": 0.0, "y": 0.0}])
+                "room_mode": scene.get("room_mode", "indoor"),
+                "stage_colors": scene.get("stage_colors", {}),
+                "props": scene.get("props", []),
+                "cast": scene.get("cast", []),
+                "prop": scene.get("prop", "none"),
+                "actors": scene.get("actors", [])
             })
-
             JOBS[job_id]["progress"] = f"{idx}/{total} scenes"
 
-        # Compile final video
+
         JOBS[job_id]["status"] = "compiling_mp4"
         output_mp4 = os.path.join(job_folder, "final_short.mp4")
         compile_final_video(rendered_assets, sfx_map, output_mp4)
@@ -94,8 +92,8 @@ async def run_video_pipeline(job_id: str, topic: str):
         print(f"[Job {job_id}] FAILED: {e}")
 
 
-def start_background_job(job_id: str, topic: str):
-    asyncio.run(run_video_pipeline(job_id, topic))
+def start_background_job(job_id: str, topic: str, num_scenes: int = 4):
+    asyncio.run(run_video_pipeline(job_id, topic, num_scenes))
 
 
 @app.post("/generate")
@@ -105,11 +103,11 @@ def create_video_job(req: VideoRequest, background_tasks: BackgroundTasks):
         "job_id": job_id,
         "topic": req.topic,
         "status": "queued",
-        "progress": "0/16 scenes",
+        "progress": f"0/{req.num_scenes} scenes",
         "eval_report": None,
         "output_file": None
     }
-    background_tasks.add_task(start_background_job, job_id, req.topic)
+    background_tasks.add_task(start_background_job, job_id, req.topic, req.num_scenes)
     return {"message": "Video generation started", "job_id": job_id, "status_url": f"/status/{job_id}"}
 
 
@@ -122,13 +120,13 @@ def create_batch_jobs(req: BatchRequest, background_tasks: BackgroundTasks):
             "job_id": job_id,
             "topic": topic,
             "status": "queued",
-            "progress": "0/16 scenes",
+            "progress": f"0/{req.num_scenes} scenes",
             "eval_report": None,
             "output_file": None
         }
-        background_tasks.add_task(start_background_job, job_id, topic)
+        background_tasks.add_task(start_background_job, job_id, topic, req.num_scenes)
         created.append({"job_id": job_id, "topic": topic})
-    return {"message": f"Queued {len(created)} videos for sequential rendering", "jobs": created}
+    return {"message": f"Queued {len(created)} videos", "jobs": created}
 
 
 @app.get("/status/{job_id}")
