@@ -54,28 +54,29 @@ async def run_video_pipeline(job_id: str, topic: str, num_scenes: int = 6):
 
         for idx, scene in enumerate(scenes, start=1):
             text = scene.get("text", "").strip()
+            img_prompt = scene.get("image_prompt", text).strip()
+            motion_prompt = scene.get("motion_prompt", text).strip()
             sfx = scene.get("sfx", "none").strip().lower()
 
             if not text:
                 continue
 
             audio_path = os.path.join(assets_folder, f"voice_{idx:02d}.mp3")
+            image_path = os.path.join(assets_folder, f"frame_{idx:02d}.jpg")
+
             await synthesize_natural_voice(text, audio_path)
+            render_scene_frame(img_prompt, text, image_path, idx, total)
 
             rendered_assets.append({
                 "assets_dir": assets_folder,
                 "audio_path": audio_path,
+                "image_path": image_path,
+                "motion_prompt": motion_prompt,
                 "sfx": sfx,
-                "text": text,
-                "camera_shot": scene.get("camera_shot", "wide_action"),
-                "room_mode": scene.get("room_mode", "indoor"),
-                "stage_colors": scene.get("stage_colors", {}),
-                "props": scene.get("props", []),
-                "cast": scene.get("cast", []),
-                "prop": scene.get("prop", "none"),
-                "actors": scene.get("actors", [])
+                "text": text
             })
             JOBS[job_id]["progress"] = f"{idx}/{total} scenes"
+
 
 
         JOBS[job_id]["status"] = "compiling_mp4"

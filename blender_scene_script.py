@@ -414,6 +414,11 @@ def setup_stage_and_camera(room_mode: str, camera_shot: str, stunt_event: str, t
 
 
 def choreograph_scene(rigs: list, actors_cfg: list, prop_obj, prop_name: str, stunt_event: str, total_frames: int, fps: int):
+    if prop_name == "bike" and len(rigs) >= 2:
+        stunt_event = "bike_crash"
+    elif prop_name == "fire_table":
+        stunt_event = "fire_burn"
+    
     impact_f = int(total_frames * 0.45)
 
     if len(rigs) == 1:

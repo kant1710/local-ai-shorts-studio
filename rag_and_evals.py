@@ -9,56 +9,32 @@ EMBED_MODEL = "nomic-embed-text"
 
 VIRAL_BLUEPRINTS = [
     {
-        "category": "xenost_continuous_story",
-        "description": "Brother who cannot feel pain, continuous story arc with bike crash, fire, table slam, bully confrontation, and emotional twist",
+        "category": "live_action_storytelling",
+        "description": "Emotional, dramatic, or twist-filled live-action short story with consistent characters, realistic human reactions, and cinematic camera movement",
         "example_script": [
             {
-                "text": "My little brother Leo was born completely unable to feel pain.",
-                "sfx": "boom",
-                "camera_shot": "dramatic_closeup",
-                "room_mode": "indoor",
-                "stunt_event": "talk",
-                "prop": "table",
-                "actors": [
-                    {"role": "brother", "start_face": "happy", "impact_face": "happy"},
-                    {"role": "hero", "start_face": "shocked", "impact_face": "shocked"}
-                ]
+                "text": "Leo was born completely unable to feel any physical pain.",
+                "image_prompt": "Medium close-up 35mm film still of Leo, a 10-year-old boy with messy dark brown hair, light freckles, and a worn olive green hoodie, sitting at a warm sunlit kitchen table, natural skin pores, shallow depth of field, Kodak Vision3 500T",
+                "motion_prompt": "Leo looks at his hands with a calm, innocent smile and gently flexes his fingers, warm morning sunlight streaming through the kitchen window, subtle handheld 35mm camera push-in, realistic human micro-expressions",
+                "sfx": "boom"
             },
             {
-                "text": "He accidentally touched a burning stove flame and just laughed.",
-                "sfx": "whoosh",
-                "camera_shot": "wide_action",
-                "room_mode": "indoor",
-                "stunt_event": "fire_burn",
-                "prop": "fire_table",
-                "actors": [
-                    {"role": "brother", "start_face": "happy", "impact_face": "laughing"},
-                    {"role": "mom", "start_face": "shocked", "impact_face": "crying"}
-                ]
+                "text": "He accidentally touched a hot stove burner and just laughed.",
+                "image_prompt": "Over-the-shoulder 35mm cinematic shot in a cozy home kitchen, Leo, a 10-year-old boy with messy dark brown hair and worn olive green hoodie, standing beside a gas stove with a glowing blue flame, natural indoor lighting, realistic film grain",
+                "motion_prompt": "Leo pulls his hand back from the glowing stove burner and laughs cheerfully without flinching while his mother gasps in shock behind him, natural realistic movement, smooth camera focus shift",
+                "sfx": "whoosh"
             },
             {
-                "text": "Outside school, a bully sped a bicycle straight into Leo's back.",
-                "sfx": "boom",
-                "camera_shot": "side_chase",
-                "room_mode": "street",
-                "stunt_event": "bike_crash",
-                "prop": "bike",
-                "actors": [
-                    {"role": "brother", "start_face": "happy", "impact_face": "numb"},
-                    {"role": "bully", "start_face": "angry", "impact_face": "shocked"}
-                ]
+                "text": "Outside school, a speeding cyclist crashed straight into Leo's back.",
+                "image_prompt": "Dynamic street-level 35mm action film still outside a brick school gate, Leo, a 10-year-old boy with messy dark brown hair and worn olive green hoodie, walking on the sidewalk as a teenage boy on a red mountain bike speeds behind him, overcast daylight",
+                "motion_prompt": "The red bicycle collides with Leo from behind on the sidewalk, Leo stumbles forward onto the pavement while the cyclist brakes in panic, fast realistic motion, subtle handheld camera shake",
+                "sfx": "boom"
             },
             {
                 "text": "Leo stood right back up smiling while the bully ran away terrified.",
-                "sfx": "pop",
-                "camera_shot": "low_angle_hero",
-                "room_mode": "street",
-                "stunt_event": "hero_stand",
-                "prop": "none",
-                "actors": [
-                    {"role": "brother", "start_face": "numb", "impact_face": "laughing"},
-                    {"role": "bully", "start_face": "shocked", "impact_face": "crying"}
-                ]
+                "image_prompt": "Low-angle 35mm film still on a school sidewalk, Leo, a 10-year-old boy with messy dark brown hair and worn olive green hoodie, standing upright brushing dust off his sleeve with a calm confident smile, golden afternoon light, shallow depth of field",
+                "motion_prompt": "Leo brushes dust off his green hoodie and smiles calmly while the startled teenager runs away in the blurred background, smooth cinematic slow-motion push-in, photorealistic lighting",
+                "sfx": "pop"
             }
         ]
     }
@@ -86,76 +62,31 @@ def retrieve_best_blueprint(topic):
     topic_vec = get_embedding(topic)
     best_bp = VIRAL_BLUEPRINTS[0]
     best_score = cosine_similarity(topic_vec, get_embedding(best_bp["description"]))
-    print(f"[RAG] Loaded Xenost continuous-story blueprint (similarity: {best_score:.2f})")
+    print(f"[RAG] Loaded live-action blueprint (similarity: {best_score:.2f})")
     return best_bp
 
 
 def sanitize_scenes(raw_list):
     cleaned = []
-    valid_faces = {"happy", "laughing", "shocked", "angry", "crying", "numb"}
-    valid_events = {
-        "talk", "walk", "run", "bike_crash", "fire_burn", "table_slam",
-        "punch_hit", "hug", "fall_down", "hero_stand"
-    }
-    valid_props = {"none", "table", "fire_table", "bike", "car", "pool", "tree", "bed"}
-    valid_animals = {"gorilla", "dog", "cat", "wolf"}
-
     for item in raw_list:
         if not isinstance(item, dict):
             continue
         text = str(item.get("text") or item.get("voiceover") or "").strip(" .:")
         text = re.sub(r"[\s,\-\(\[]*(boom|whoosh|pop)[\)\]]*\.?$", "", text, flags=re.IGNORECASE).strip()
 
+        img_prompt = str(item.get("image_prompt") or text).strip(" .:")
+        motion_prompt = str(item.get("motion_prompt") or f"Realistic live-action scene: {text}, natural human movement, subtle 35mm camera motion").strip(" .:")
+
         sfx = str(item.get("sfx", "none")).strip().lower()
         if sfx not in ["boom", "whoosh", "pop", "none"]:
             sfx = "whoosh"
 
-        camera_shot = str(item.get("camera_shot", "wide_action")).strip().lower()
-        if camera_shot not in ["wide_action", "dramatic_closeup", "low_angle_hero", "side_chase"]:
-            camera_shot = "wide_action"
-
-        room_mode = str(item.get("room_mode", "indoor")).strip().lower()
-        if room_mode not in ["indoor", "street", "outdoor"]:
-            room_mode = "indoor"
-
-        event = str(item.get("stunt_event", "talk")).strip().lower()
-        if event not in valid_events:
-            event = "talk"
-
-        prop = str(item.get("prop", "none")).strip().lower()
-        if prop not in valid_props:
-            prop = "none"
-
-        raw_actors = item.get("actors") or item.get("cast")
-        actors = []
-        if isinstance(raw_actors, list):
-            for a in raw_actors[:2]:
-                if isinstance(a, dict):
-                    role = re.sub(r"[^a-z_]", "", str(a.get("role", "hero")).lower()) or "hero"
-                    sf = str(a.get("start_face", "happy")).lower()
-                    if sf not in valid_faces:
-                        sf = "happy"
-                    imf = str(a.get("impact_face", sf)).lower()
-                    if imf not in valid_faces:
-                        imf = sf
-                    actors.append({
-                        "role": role,
-                        "is_animal": role in valid_animals,
-                        "start_face": sf,
-                        "impact_face": imf
-                    })
-        if not actors:
-            actors = [{"role": "hero", "is_animal": False, "start_face": "happy", "impact_face": "shocked"}]
-
         if len(text.split()) >= 4:
             cleaned.append({
                 "text": text,
-                "sfx": sfx,
-                "camera_shot": camera_shot,
-                "room_mode": room_mode,
-                "stunt_event": event,
-                "prop": prop,
-                "actors": actors
+                "image_prompt": img_prompt,
+                "motion_prompt": motion_prompt,
+                "sfx": sfx
             })
     return cleaned
 
@@ -166,11 +97,11 @@ def evaluate_script_with_llm(scenes, num_scenes=6):
         return {"passed": False, "score": 2, "reason": f"Only {len(scenes)} valid scenes parsed (need {min_required})."}
 
     eval_prompt = f"""
-    Grade this {len(scenes)}-scene YouTube Shorts story from 1 to 10:
+    Grade this {len(scenes)}-scene live-action YouTube Shorts script from 1 to 10:
     {json.dumps(scenes)}
 
-    Check if all scenes connect into ONE continuous story (NOT disconnected random examples) with a strong hook and twist ending.
-    Return ONLY a JSON object: {{"score": 8, "reason": "Connected story arc with strong twist"}}
+    Check if all scenes tell ONE continuous, emotional or gripping story (not random facts), keep identical character clothing/appearance in every image_prompt, and have clear physical actions in motion_prompt.
+    Return ONLY a JSON object: {{"score": 8, "reason": "Strong continuous story with consistent visual descriptions"}}
     """
     r = requests.post(
         f"{OLLAMA_BASE}/api/chat",
@@ -195,28 +126,23 @@ def generate_validated_script(topic, num_scenes=6, max_attempts=4):
     eval_report = {"passed": False, "score": 0, "reason": "Failed to generate valid JSON."}
 
     for attempt in range(1, max_attempts + 1):
-        print(f"[Generator] Writing {num_scenes}-scene continuous Xenost story (Attempt {attempt}/{max_attempts})...")
+        print(f"[Generator] Writing {num_scenes}-scene live-action film script (Attempt {attempt}/{max_attempts})...")
         prompt = f"""
-        You are an elite YouTube Shorts 3D animation writer & director (like Xenost).
-        Write ONE continuous, emotional, high-stakes {num_scenes}-scene story about: {topic}.
-        CRITICAL: Every scene must directly continue the exact same plot and characters from Scene 1 to Scene {num_scenes} (Setup -> Escalating Danger -> Climax -> Twist Ending). Never write disconnected random examples!
-        Follow this exact compact JSON schema:
+        You are an award-winning live-action film director creating a viral {num_scenes}-scene YouTube Short about: {topic}.
+        Write ONE continuous, gripping story from Scene 1 to Scene {num_scenes} (Hook -> Escalating Tension -> Climax -> Emotional or Surprising Twist).
+        Follow this exact JSON schema:
         {example_json}
 
         STRICT RULES:
         1. Output JSON with key "scenes" containing {num_scenes} objects. Never copy the example text.
-        2. Each scene MUST include:
-           - "text": 7 to 12 spoken words for the off-screen narrator (NEVER write "boom", "whoosh", or "pop").
+        2. First invent exact, consistent physical details for your main characters (age, hair color/style, exact clothing color) and repeat those EXACT clothing & hair details in EVERY scene's "image_prompt" so the actors look identical across shots!
+        3. Each scene MUST include:
+           - "text": 7 to 12 spoken words for the narrator (NEVER include "boom", "whoosh", or "pop").
+           - "image_prompt": Photorealistic 35mm movie still description (camera framing, exact character appearance/clothes, setting, lighting, Kodak Vision3 500T).
+           - "motion_prompt": Detailed physical action & realistic human facial expression + camera motion for animating that exact frame (e.g. walking, turning around, laughing, gasping, subtle handheld camera push-in).
            - "sfx": "boom", "whoosh", "pop", or "none".
-           - "camera_shot": "wide_action", "dramatic_closeup", "low_angle_hero", or "side_chase".
-           - "room_mode": "indoor", "street", or "outdoor".
-           - "stunt_event": MUST match the physical action in "text" from:
-             ["talk", "walk", "run", "bike_crash", "fire_burn", "table_slam", "punch_hit", "hug", "fall_down", "hero_stand"].
-           - "prop": MUST match the object in "text" from:
-             ["none", "table", "fire_table", "bike", "car", "pool", "tree", "bed"].
-           - "actors": array of 1 to 2 characters (e.g. "hero", "brother", "mom", "bully", "boss", "dog", "gorilla") with:
-             {{"role": "brother", "start_face": "happy", "impact_face": "laughing"}}
-             where "start_face" and "impact_face" are chosen from: ["happy", "laughing", "shocked", "angry", "crying", "numb"].
+           - Give EACH character a completely different outfit (e.g. child in bright yellow shirt, mother in blue sweater, doctor in white lab coat) so secondary characters NEVER wear the main character's clothes!
+
         """
         r = requests.post(
             f"{OLLAMA_BASE}/api/chat",
@@ -230,7 +156,7 @@ def generate_validated_script(topic, num_scenes=6, max_attempts=4):
                     "temperature": 0.75,
                     "repeat_penalty": 1.05,
                     "num_ctx": 4096,
-                    "num_predict": 2200
+                    "num_predict": 2400
                 }
             },
             timeout=300

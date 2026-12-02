@@ -1,209 +1,136 @@
 import gc
 import math
 import os
-import textwrap
-from diffusers import DPMSolverMultistepScheduler, StableDiffusionXLPipeline
-from moviepy import AudioFileClip, CompositeAudioClip, ImageClip, afx, concatenate_videoclips
-from PIL import Image, ImageDraw, ImageFont
-import torch
 import numpy as np
-from PIL import Image
-from moviepy import VideoClip  # MoviePy v2
-from character_animator import CharacterAnimator
-import glob
-import json
-import subprocess
+import torch
+from PIL import Image, ImageDraw, ImageFont
+from diffusers import DiffusionPipeline, LTXImageToVideoPipeline
 from moviepy import (
     AudioFileClip,
-    ColorClip,
     CompositeAudioClip,
-    CompositeVideoClip,
-    ImageClip,
     ImageSequenceClip,
-    VideoClip,
     afx,
     concatenate_videoclips,
 )
-# 1. Initialize once at module/class startup
-char_animator = CharacterAnimator(rig_dir="character_rig", scale=1.15)
 
+SDXL_MODEL_ID = "RunDiffusion/Juggernaut-XL-v9"
+LTX_MODEL_ID = "Lightricks/LTX-Video-0.9.7-distilled"
 
-# def overlay_animated_character(
-#     bg_clip,
-#     voice_audio_clip,
-#     action: str = "talk",
-#     seed: int = 42,
-# ):
-#     """
-#     Composites the blinking, lip-synced 2.5D character onto an existing MoviePy v2 VideoClip.
-#     """
-#     fps = int(getattr(bg_clip, "fps", 30) or 30)
-#     duration = bg_clip.duration
-#     total_frames = max(1, int(np.ceil(duration * fps)))
-
-#     # Pre-compute lip-sync mouth states & blink frames for the whole scene
-#     mouth_states = char_animator.extract_mouth_from_clip(voice_audio_clip, fps=fps, duration=duration)
-#     blink_frames = char_animator.generate_blink_schedule(total_frames=total_frames, fps=fps, seed=seed)
-
-#     def make_frame(t: float):
-#         bg_np = bg_clip.get_frame(t)  # (H, W, 3) uint8
-#         h, w = bg_np.shape[:2]
-#         frame_idx = min(int(round(t * fps)), len(mouth_states) - 1)
-
-#         char_rgba = char_animator.render_character_frame(
-#             t=t,
-#             action=action,
-#             mouth_state=mouth_states[frame_idx],
-#             is_blinking=(frame_idx in blink_frames),
-#         )
-
-#         # Position character cleanly in lower-center (above burned-in captions)
-#         pos_x = (w - char_rgba.width) // 2
-#         pos_y = h - char_rgba.height - 150
-
-#         frame_pil = Image.fromarray(bg_np).convert("RGBA")
-#         frame_pil.alpha_composite(char_rgba, (pos_x, pos_y))
-#         return np.array(frame_pil.convert("RGB"))
-
-#     animated_clip = VideoClip(make_frame, duration=duration).with_fps(fps)
-#     if bg_clip.audio is not None:
-#         animated_clip = animated_clip.with_audio(bg_clip.audio)
-#     return animated_clip
-
-# def overlay_animated_character(
-#     bg_clip,
-#     voice_audio_clip,
-#     action: str = "talk",
-#     caption_text: str = "",
-#     seed: int = 42,
-# ):
-#     fps = int(getattr(bg_clip, "fps", 30) or 30)
-#     duration = bg_clip.duration
-#     total_frames = max(1, int(np.ceil(duration * fps)))
-
-#     mouth_states = char_animator.extract_mouth_from_clip(voice_audio_clip, fps=fps, duration=duration)
-#     blink_frames = char_animator.generate_blink_schedule(total_frames=total_frames, fps=fps, seed=seed)
-
-def overlay_animated_character(
-    bg_clip,
-    voice_audio_clip,
-    action: str = "talk",
-    caption_text: str = "",
-    seed: int = 42,
-):
-    fps = int(getattr(bg_clip, "fps", 30) or 30)
-    duration = bg_clip.duration
-    total_frames = max(1, int(np.ceil(duration * fps)))
-
-    # # Lock background canvas to 768x1344 so .resized() pans/shakes never shift character/caption alignment
-    # staged_bg = CompositeVideoClip([bg_clip], size=(768, 1344)).with_duration(duration)
-    # Solid black base ensures 768x1344 RGB output even when bg_clip pans/shakes
-    black_base = ColorClip(size=(768, 1344), color=(0, 0, 0)).with_duration(duration)
-    staged_bg = CompositeVideoClip([black_base, bg_clip], size=(768, 1344)).with_duration(duration)
-
-    mouth_states = char_animator.extract_mouth_from_clip(voice_audio_clip, fps=fps, duration=duration)
-    blink_frames = char_animator.generate_blink_schedule(total_frames=total_frames, fps=fps, seed=seed)
-
-    def make_frame(t: float):
-        bg_np = staged_bg.get_frame(t)
-        h, w = bg_np.shape[:2]
-        frame_idx = min(int(round(t * fps)), len(mouth_states) - 1)
-
-        char_rgba = char_animator.render_character_frame(
-            t=t,
-            action=action,
-            mouth_state=mouth_states[frame_idx],
-            is_blinking=(frame_idx in blink_frames),
-        )
-
-        pos_x = (w - char_rgba.width) // 2
-        pos_y = h - char_rgba.height - 160
-
-        frame_pil = Image.fromarray(bg_np).convert("RGBA")
-        frame_pil.alpha_composite(char_rgba, (pos_x, pos_y))
-        frame_pil = draw_viral_captions_on_pil(frame_pil, caption_text)
-        return np.array(frame_pil.convert("RGB"))
-
-    return VideoClip(make_frame, duration=duration).with_fps(fps)
-
-
-
-
-_SD_PIPE = None
+_sdxl_pipe = None
+_ltx_pipe = None
 
 
 def get_diffusion_pipeline():
-    """Loads Juggernaut-XL-v9 in native bfloat16 on the RTX 5070 (12GB VRAM)."""
-    global _SD_PIPE
-    if _SD_PIPE is not None:
-        return _SD_PIPE
-
-    device = "cuda" if torch.cuda.is_available() else "cpu"
-    print(f"[Renderer] Loading Juggernaut-XL-v9 (Full SDXL) on {device.upper()}...")
-    dtype = torch.bfloat16 if device == "cuda" else torch.float32
-
-    pipe = StableDiffusionXLPipeline.from_pretrained(
-        "RunDiffusion/Juggernaut-XL-v9",
-        torch_dtype=dtype,
-        variant="fp16", # without variant="fp16", diffusers looks for un-suffixed fp32 filenames and throws that Could not find the necessary safetensors weights error even when torch_dtype is set.
-        use_safetensors=True
-    )
-    pipe.scheduler = DPMSolverMultistepScheduler.from_config(
-        pipe.scheduler.config,
-        use_karras_sigmas=True,
-        algorithm_type="dpmsolver++"
-    )
-    if device == "cuda":
-        pipe.enable_attention_slicing()
-    pipe.to(device)
-    _SD_PIPE = pipe
-    return _SD_PIPE
+    global _sdxl_pipe
+    if _sdxl_pipe is None:
+        device = "cuda" if torch.cuda.is_available() else "cpu"
+        dtype = torch.float16 if device == "cuda" else torch.float32
+        print(f"[Renderer] Loading Juggernaut-XL-v9 (Live-Action Keyframes) on {device.upper()}...")
+        _sdxl_pipe = DiffusionPipeline.from_pretrained(
+            SDXL_MODEL_ID,
+            dtype=dtype,
+            variant="fp16" if device == "cuda" else None,
+            use_safetensors=True,
+        )
+        if device == "cuda":
+            _sdxl_pipe.to("cuda")
+    return _sdxl_pipe
 
 
 def unload_diffusion_pipeline():
-    """Frees GPU VRAM cleanly after batch rendering finishes."""
-    global _SD_PIPE
-    if _SD_PIPE is not None:
-        del _SD_PIPE
-        _SD_PIPE = None
+    global _sdxl_pipe
+    if _sdxl_pipe is not None:
+        del _sdxl_pipe
+        _sdxl_pipe = None
         gc.collect()
         if torch.cuda.is_available():
             torch.cuda.empty_cache()
 
 
-def add_viral_captions(image_path, text, output_path):
-    """Burns high-contrast yellow/white Impact captions onto the 9:16 HD frame."""
-    img = Image.open(image_path).convert("RGB")
-    w, h = img.size
+def get_ltx_video_pipeline():
+    global _ltx_pipe
+    if _ltx_pipe is None:
+        unload_diffusion_pipeline()
+        print("[LTX-Video] Loading Lightricks/LTX-Video-0.9.7-distilled on RTX 5070...")
+        _ltx_pipe = LTXImageToVideoPipeline.from_pretrained(
+            LTX_MODEL_ID,
+            dtype=torch.bfloat16,
+        )
+        # _ltx_pipe.enable_model_cpu_offload()
+        _ltx_pipe.enable_sequential_cpu_offload()
+        _ltx_pipe.vae.enable_tiling()
+    return _ltx_pipe
+
+
+def unload_ltx_video_pipeline():
+    global _ltx_pipe
+    if _ltx_pipe is not None:
+        del _ltx_pipe
+        _ltx_pipe = None
+        gc.collect()
+        if torch.cuda.is_available():
+            torch.cuda.empty_cache()
+
+
+def get_impact_font(size=54):
+    font_candidates = [
+        "C:/Windows/Fonts/impact.ttf",
+        "C:/Windows/Fonts/arialbd.ttf",
+        "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
+    ]
+    for path in font_candidates:
+        if os.path.exists(path):
+            return ImageFont.truetype(path, size)
+    return ImageFont.load_default()
+
+
+def draw_viral_captions_on_pil(img: Image.Image, text: str) -> Image.Image:
+    """Renders bold yellow/white Impact captions with heavy black outline."""
+    if not text:
+        return img
+
     draw = ImageDraw.Draw(img)
+    w, h = img.size
+    font = get_impact_font(size=52)
 
-    try:
-        font = ImageFont.truetype("C:/Windows/Fonts/impact.ttf", int(h * 0.048))
-    except Exception:
-        font = ImageFont.load_default()
+    words = text.upper().split()
+    lines, current_line = [], []
+    for word in words:
+        test_line = " ".join(current_line + [word])
+        bbox = draw.textbbox((0, 0), test_line, font=font)
+        if (bbox[2] - bbox[0]) <= w - 80:
+            current_line.append(word)
+        else:
+            if current_line:
+                lines.append(" ".join(current_line))
+            current_line = [word]
+    if current_line:
+        lines.append(" ".join(current_line))
 
-    lines = textwrap.wrap(text.upper(), width=18)
-    y_text = int(h * 0.68)
+    line_height = 64
+    total_text_h = len(lines) * line_height
+    start_y = h - total_text_h - 140
 
     for idx, line in enumerate(lines):
-        left, top, right, bottom = draw.textbbox((0, 0), line, font=font)
-        x_text = (w - (right - left)) // 2
-
-        # Thick black outline for readability
-        for dx in range(-4, 5):
-            for dy in range(-4, 5):
-                draw.text((x_text + dx, y_text + dy), line, font=font, fill=(0, 0, 0))
-
-        # Alternate bright yellow and crisp white lines
+        bbox = draw.textbbox((0, 0), line, font=font)
+        text_w = bbox[2] - bbox[0]
+        x = (w - text_w) // 2
+        y = start_y + idx * line_height
         fill_color = (255, 230, 0) if idx % 2 == 0 else (255, 255, 255)
-        draw.text((x_text, y_text), line, font=font, fill=fill_color)
-        y_text += (bottom - top) + 14
 
-    img.save(output_path, quality=95)
+        draw.text(
+            (x, y),
+            line,
+            font=font,
+            fill=fill_color,
+            stroke_width=5,
+            stroke_fill=(0, 0, 0),
+        )
+    return img
 
 
 def render_scene_frame(prompt, caption_text, out_path, scene_idx=1, total_scenes=1):
-    """Renders a crisp 768x1344 SDXL atmospheric backdrop with zero characters or artifacts."""
+    """Renders a hyper-realistic 35mm live-action keyframe with Juggernaut-XL-v9."""
     if os.path.exists(out_path):
         return out_path
 
@@ -211,107 +138,93 @@ def render_scene_frame(prompt, caption_text, out_path, scene_idx=1, total_scenes
     device = "cuda" if torch.cuda.is_available() else "cpu"
 
     neg_prompt = (
-        "person, people, human, man, woman, boy, girl, child, crowd, character, face, portrait, "
-        "animal, dog, cat, gorilla, monster, robot, statue, silhouette, hands, limbs, "
-        "text, watermark, logo, signature, frame, border, split screen, collage, "
-        "blurry, out of focus, lowres, pixelated, jpeg artifacts, overexposed, noisy"
+        "3d render, cartoon, anime, illustration, cgi, plastic skin, doll, toy, roblox, lego, "
+        "deformed hands, extra fingers, mutated limbs, cross-eyed, blurry, out of focus, "
+        "text, watermark, logo, signature, frame, border, split screen, lowres, jpeg artifacts"
     )
     styled_prompt = (
-        f"{prompt[:180]}, wide establishing landscape background only, completely empty scene with no inhabitants, "
-        "Pixar and DreamWorks 3D animated film environment art, Unreal Engine 5 Lumen global illumination, "
-        "volumetric god rays, rich atmospheric depth, crisp architectural and natural textures, cinematic color grading, 8k"
+        f"Raw 35mm live-action movie still, {prompt[:220]}, "
+        "shot on ARRI Alexa Mini LF, Kodak Vision3 500T film grain, natural realistic human skin texture, "
+        "authentic lighting, cinematic shallow depth of field, photorealistic, 8k"
     )
 
     generator = torch.Generator(device=device).manual_seed(42 + int(scene_idx))
-    out = pipe(
-        prompt=styled_prompt,
-        negative_prompt=neg_prompt,
-        width=768,
-        height=1344,
-        num_inference_steps=20,
-        guidance_scale=6.5,
-        generator=generator
-    )
+    with torch.inference_mode():
+        out = pipe(
+            prompt=styled_prompt,
+            negative_prompt=neg_prompt,
+            width=768,
+            height=1344,
+            num_inference_steps=22,
+            guidance_scale=6.5,
+            generator=generator,
+        )
     raw_img = next(iter(out.images))
     raw_img.save(out_path, quality=95)
     return out_path
 
 
-def draw_viral_captions_on_pil(img: Image.Image, text: str) -> Image.Image:
-    """Burns high-contrast yellow/white Impact captions onto a PIL RGBA/RGB image."""
-    if not text:
-        return img
-    w, h = img.size
-    draw = ImageDraw.Draw(img)
-
-    try:
-        font = ImageFont.truetype("C:/Windows/Fonts/impact.ttf", int(h * 0.048))
-    except Exception:
-        font = ImageFont.load_default()
-
-    lines = textwrap.wrap(text.upper(), width=18)
-    y_text = int(h * 0.72)
-
-    for idx, line in enumerate(lines):
-        left, top, right, bottom = draw.textbbox((0, 0), line, font=font)
-        x_text = (w - (right - left)) // 2
-
-        for dx in range(-4, 5):
-            for dy in range(-4, 5):
-                draw.text((x_text + dx, y_text + dy), line, font=font, fill=(0, 0, 0))
-
-        fill_color = (255, 230, 0) if idx % 2 == 0 else (255, 255, 255)
-        draw.text((x_text, y_text), line, font=font, fill=fill_color)
-        y_text += (bottom - top) + 14
-
-    return img
-
-import shutil
-
-def render_blender_3d_scene(asset: dict, duration: float, scene_index: int) -> VideoClip:
+def animate_keyframe_with_ltx(asset: dict, duration: float, scene_index: int) -> ImageSequenceClip:
+    """Animates a live-action keyframe into fluid 24 FPS video via LTX-Video Image-to-Video."""
+    pipe = get_ltx_video_pipeline()
     fps = 24
-    base_dir = asset["assets_dir"]
-    frames_dir = os.path.join(base_dir, f"blender_scene_{scene_index:02d}")
-    cfg_path = os.path.join(base_dir, f"blender_cfg_{scene_index:02d}.json")
 
-    
-    cfg = {
-        "fps": fps,
-        "duration": duration,
-        "room_mode": asset.get("room_mode", "indoor"),
-        "camera_shot": asset.get("camera_shot", "wide_action"),
-        "stunt_event": asset.get("stunt_event", "talk"),
-        "prop": asset.get("prop", "none"),
-        "frames_dir": frames_dir,
-        "actors": asset.get("actors", []),
-    }
-    with open(cfg_path, "w", encoding="utf-8") as f:
-        json.dump(cfg, f, indent=2)
+    # LTX-Video requires width/height divisible by 32 and num_frames = 8*k + 1
+    ltx_w, ltx_h = 512, 896
+    target_frames = max(25, int(math.ceil(duration * fps)))
+    num_frames = min(49, ((target_frames - 1) // 8) * 8 + 1)
 
-    print(f"[Blender 3D] Rendering Scene {scene_index} ({cfg['camera_shot']} | {cfg['room_mode']} | event={cfg['stunt_event']} | prop={cfg['prop']})...")
 
-    subprocess.run(
-        ["blender", "-b", "-P", "blender_scene_script.py", "--", cfg_path],
-        check=True,
-        stdout=subprocess.DEVNULL,
+    init_image = Image.open(asset["image_path"]).convert("RGB").resize((ltx_w, ltx_h), Image.Resampling.LANCZOS)
+    motion_prompt = (
+        f"Photorealistic 35mm live-action film footage, {asset.get('motion_prompt', asset.get('text', ''))}, "
+        "natural realistic human movement and facial expression, smooth cinematic camera motion, authentic lighting"
+    )
+    neg_prompt = (
+        "cartoon, 3d animation, plastic, morphing, distorted face, extra limbs, jittery, "
+        "blurry, watermark, text, low quality, static freeze frame"
     )
 
-    frame_files = sorted(glob.glob(os.path.join(frames_dir, "frame_*.png")))
-    caption_text = asset.get("text", "")
-    if caption_text:
-        for fp in frame_files:
-            img = Image.open(fp).convert("RGB")
-            img = draw_viral_captions_on_pil(img, caption_text)
-            img.save(fp)
+    print(f"[LTX-Video] Animating Scene {scene_index} ({num_frames} frames @ {ltx_w}x{ltx_h})...")
+    generator = torch.Generator(device="cuda").manual_seed(100 + scene_index)
+    with torch.inference_mode():
+        result = pipe(
+            image=init_image,
+            prompt=motion_prompt,
+            negative_prompt=neg_prompt,
+            width=ltx_w,
+            height=ltx_h,
+            num_frames=num_frames,
+            num_inference_steps=12,
+            guidance_scale=2.5,
+            generator=generator,
+        )
 
-    return ImageSequenceClip(frame_files, fps=fps), frames_dir
+    raw_frames = result.frames[0]
+
+    # Upscale cleanly to 768x1344 HD and burn viral captions onto every frame
+    caption_text = asset.get("text", "")
+    final_np_frames = []
+    for pil_frame in raw_frames:
+        hd_frame = pil_frame.convert("RGB").resize((768, 1344), Image.Resampling.LANCZOS)
+        hd_frame = draw_viral_captions_on_pil(hd_frame, caption_text)
+        final_np_frames.append(np.array(hd_frame))
+
+    clip = ImageSequenceClip(final_np_frames, fps=fps)
+    # Match exact voiceover duration cleanly
+    if clip.duration < duration:
+        speed_factor = clip.duration / max(duration, 0.1)
+        clip = clip.with_speed_scaled(factor=speed_factor)
+    else:
+        clip = clip.subclipped(0, duration)
+    return clip
 
 
 def compile_final_video(scenes_assets, sfx_map, output_mp4_path):
+    """Generates live-action video clips from keyframes and compiles the final Short."""
     unload_diffusion_pipeline()
     video_clips = []
     open_audio_clips = []
-    temp_dirs = []
 
     for i, asset in enumerate(scenes_assets, start=1):
         voice_clip = AudioFileClip(asset["audio_path"])
@@ -325,12 +238,13 @@ def compile_final_video(scenes_assets, sfx_map, output_mp4_path):
         else:
             final_audio = voice_clip
 
-        scene_clip, f_dir = render_blender_3d_scene(asset, duration=voice_clip.duration, scene_index=i)
-        temp_dirs.append(f_dir)
+        scene_clip = animate_keyframe_with_ltx(asset, duration=voice_clip.duration, scene_index=i)
         scene_clip = scene_clip.with_audio(final_audio)
         video_clips.append(scene_clip)
 
-    print(f"[Compiler] Exporting final 24 FPS HD MP4 to {output_mp4_path}...")
+    unload_ltx_video_pipeline()
+
+    print(f"[Compiler] Exporting final 24 FPS HD Live-Action MP4 to {output_mp4_path}...")
     final_video = concatenate_videoclips(video_clips, method="chain")
 
     if os.path.exists("bg_music.mp3") and os.path.getsize("bg_music.mp3") > 5000 and final_video.audio is not None:
@@ -347,7 +261,7 @@ def compile_final_video(scenes_assets, sfx_map, output_mp4_path):
         fps=24,
         codec="libx264",
         audio_codec="aac",
-        logger=None
+        logger=None,
     )
 
     final_video.close()
@@ -355,6 +269,3 @@ def compile_final_video(scenes_assets, sfx_map, output_mp4_path):
         vc.close()
     for ac in open_audio_clips:
         ac.close()
-    for d in temp_dirs:
-        shutil.rmtree(d, ignore_errors=True)
-
