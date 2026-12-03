@@ -36,6 +36,7 @@ async def run_video_pipeline(job_id: str, topic: str, num_scenes: int = 6):
     assets_folder = os.path.join(job_folder, "assets")
     os.makedirs(assets_folder, exist_ok=True)
 
+
     try:
         unload_diffusion_pipeline()
 
@@ -65,7 +66,10 @@ async def run_video_pipeline(job_id: str, topic: str, num_scenes: int = 6):
             image_path = os.path.join(assets_folder, f"frame_{idx:02d}.jpg")
 
             await synthesize_natural_voice(text, audio_path)
-            render_scene_frame(img_prompt, text, image_path, idx, total)
+            first_frame_path = os.path.join(assets_folder, "frame_01.jpg")
+            render_scene_frame(img_prompt, text, image_path, idx, total, ref_image_path=first_frame_path)
+
+            # render_scene_frame(img_prompt, text, image_path, idx, total)
 
             rendered_assets.append({
                 "assets_dir": assets_folder,

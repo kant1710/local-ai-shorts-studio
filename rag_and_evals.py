@@ -151,6 +151,8 @@ def generate_validated_script(topic, num_scenes=6, max_attempts=4):
         3. LAW 2 — ALL ACTORS IN FRAME: Every character, animal, or creature mentioned in "text" or "motion_prompt" MUST already be listed in "visible_cast" and described in full inside "image_prompt". Never spawn new characters mid-clip!
         4. LAW 3 — EXPRESSION & CONTINUITY: Explicitly state the exact facial expression (e.g., "joyful grin", "wide-eyed shock", "determined focus", "sad tears") in BOTH "image_prompt" and "motion_prompt" so it matches "text" 100%.
         5. Narration "text" must be 7 to 12 spoken words (NEVER write "boom", "whoosh", or "pop"). "sfx" must be "boom", "whoosh", "pop", or "none".
+        6. MULTI-CHARACTER SEPARATION & FRAMING: When two characters appear together, place them explicitly ("On the left, human Grandpa...; on the right, small four-legged orange cat...") so they never blend into one creature. Frame emotional/water shots as "medium waist-up shot".
+
         """
         r = requests.post(
             f"{OLLAMA_BASE}/api/chat",
