@@ -15,7 +15,7 @@ app = FastAPI(
     version="2.0.0"
 )
 
-JOBS_DIR = "studio_jobs_updated"
+JOBS_DIR = "studio_jobs_updated1"
 os.makedirs(JOBS_DIR, exist_ok=True)
 JOBS = {}
 

@@ -4,7 +4,7 @@ import os
 import numpy as np
 import torch
 from PIL import Image, ImageDraw, ImageFont
-from diffusers import DiffusionPipeline, LTXImageToVideoPipeline
+from diffusers import AutoencoderKLWan, DiffusionPipeline, WanImageToVideoPipeline
 from moviepy import (
     AudioFileClip,
     CompositeAudioClip,
@@ -14,10 +14,10 @@ from moviepy import (
 )
 
 SDXL_MODEL_ID = "RunDiffusion/Juggernaut-XL-v9"
-LTX_MODEL_ID = "Lightricks/LTX-Video-0.9.7-distilled"
+WAN_MODEL_ID = "Wan-AI/Wan2.2-TI2V-5B-Diffusers"
 
 _sdxl_pipe = None
-_ltx_pipe = None
+_wan_pipe = None
 
 
 def get_diffusion_pipeline():
@@ -25,7 +25,7 @@ def get_diffusion_pipeline():
     if _sdxl_pipe is None:
         device = "cuda" if torch.cuda.is_available() else "cpu"
         dtype = torch.float16 if device == "cuda" else torch.float32
-        print(f"[Renderer] Loading Juggernaut-XL-v9 (Live-Action Keyframes) on {device.upper()}...")
+        print(f"[Renderer] Loading Juggernaut-XL-v9 (3D Pixar Keyframes) on {device.upper()}...")
         _sdxl_pipe = DiffusionPipeline.from_pretrained(
             SDXL_MODEL_ID,
             dtype=dtype,
@@ -47,32 +47,37 @@ def unload_diffusion_pipeline():
             torch.cuda.empty_cache()
 
 
-def get_ltx_video_pipeline():
-    global _ltx_pipe
-    if _ltx_pipe is None:
+def get_wan_video_pipeline():
+    global _wan_pipe
+    if _wan_pipe is None:
         unload_diffusion_pipeline()
-        print("[LTX-Video] Loading Lightricks/LTX-Video-0.9.7-distilled on RTX 5070...")
-        _ltx_pipe = LTXImageToVideoPipeline.from_pretrained(
-            LTX_MODEL_ID,
-            dtype=torch.bfloat16,
+        print("[Wan 2.2] Loading Wan-AI/Wan2.2-TI2V-5B-Diffusers with sequential offload...")
+        vae = AutoencoderKLWan.from_pretrained(
+            WAN_MODEL_ID,
+            subfolder="vae",
+            torch_dtype=torch.float32,
         )
-        # _ltx_pipe.enable_model_cpu_offload()
-        _ltx_pipe.enable_sequential_cpu_offload()
-        _ltx_pipe.vae.enable_tiling()
-    return _ltx_pipe
+        _wan_pipe = WanImageToVideoPipeline.from_pretrained(
+            WAN_MODEL_ID,
+            vae=vae,
+            torch_dtype=torch.bfloat16,
+        )
+        _wan_pipe.enable_sequential_cpu_offload()
+        _wan_pipe.vae.enable_tiling()
+    return _wan_pipe
 
 
-def unload_ltx_video_pipeline():
-    global _ltx_pipe
-    if _ltx_pipe is not None:
-        del _ltx_pipe
-        _ltx_pipe = None
+def unload_wan_video_pipeline():
+    global _wan_pipe
+    if _wan_pipe is not None:
+        del _wan_pipe
+        _wan_pipe = None
         gc.collect()
         if torch.cuda.is_available():
             torch.cuda.empty_cache()
 
 
-def get_impact_font(size=54):
+def get_impact_font(size=52):
     font_candidates = [
         "C:/Windows/Fonts/impact.ttf",
         "C:/Windows/Fonts/arialbd.ttf",
@@ -130,7 +135,7 @@ def draw_viral_captions_on_pil(img: Image.Image, text: str) -> Image.Image:
 
 
 def render_scene_frame(prompt, caption_text, out_path, scene_idx=1, total_scenes=1):
-    """Renders a hyper-realistic 35mm live-action keyframe with Juggernaut-XL-v9."""
+    """Renders a stylized 3D Pixar/Disney animated movie keyframe with Juggernaut-XL-v9."""
     if os.path.exists(out_path):
         return out_path
 
@@ -138,14 +143,14 @@ def render_scene_frame(prompt, caption_text, out_path, scene_idx=1, total_scenes
     device = "cuda" if torch.cuda.is_available() else "cpu"
 
     neg_prompt = (
-        "3d render, cartoon, anime, illustration, cgi, plastic skin, doll, toy, roblox, lego, "
-        "deformed hands, extra fingers, mutated limbs, cross-eyed, blurry, out of focus, "
-        "text, watermark, logo, signature, frame, border, split screen, lowres, jpeg artifacts"
+        "photorealistic, real photo, live action, uncanny skin pores, 2d flat sketch, anime, "
+        "text, letters, words, logo, brand name, print on shirt, watermark, signature, "
+        "deformed hands, extra fingers, mutated limbs, cross-eyed, blurry, lowres, jpeg artifacts"
     )
     styled_prompt = (
-        f"Raw 35mm live-action movie still, {prompt[:220]}, "
-        "shot on ARRI Alexa Mini LF, Kodak Vision3 500T film grain, natural realistic human skin texture, "
-        "authentic lighting, cinematic shallow depth of field, photorealistic, 8k"
+        f"3D Pixar and DreamWorks animated movie still, {prompt[:210]}, "
+        "stylized 3D characters, plain solid-color clothing with zero text or logos, "
+        "expressive big eyes, subsurface scattering, soft studio global illumination, 8k render"
     )
 
     generator = torch.Generator(device=device).manual_seed(42 + int(scene_idx))
@@ -164,54 +169,61 @@ def render_scene_frame(prompt, caption_text, out_path, scene_idx=1, total_scenes
     return out_path
 
 
-def animate_keyframe_with_ltx(asset: dict, duration: float, scene_index: int) -> ImageSequenceClip:
-    """Animates a live-action keyframe into fluid 24 FPS video via LTX-Video Image-to-Video."""
-    pipe = get_ltx_video_pipeline()
+def animate_keyframe_with_wan(asset: dict, duration: float, scene_index: int) -> ImageSequenceClip:
+    """Animates a 3D Pixar keyframe with strong physics & character consistency via Wan 2.2 I2V."""
+    pipe = get_wan_video_pipeline()
     fps = 24
 
-    # LTX-Video requires width/height divisible by 32 and num_frames = 8*k + 1
-    ltx_w, ltx_h = 512, 896
+    # Wan2.2-TI2V-5B requires dimensions divisible by 32 and num_frames = 4*k + 1
+    wan_w, wan_h = 512, 896
     target_frames = max(25, int(math.ceil(duration * fps)))
-    num_frames = min(49, ((target_frames - 1) // 8) * 8 + 1)
+    num_frames = min(49, ((target_frames - 1) // 4) * 4 + 1)
 
-
-    init_image = Image.open(asset["image_path"]).convert("RGB").resize((ltx_w, ltx_h), Image.Resampling.LANCZOS)
+    init_image = Image.open(asset["image_path"]).convert("RGB").resize((wan_w, wan_h), Image.Resampling.LANCZOS)
     motion_prompt = (
-        f"Photorealistic 35mm live-action film footage, {asset.get('motion_prompt', asset.get('text', ''))}, "
-        "natural realistic human movement and facial expression, smooth cinematic camera motion, authentic lighting"
+        f"3D Pixar animated film footage, {asset.get('motion_prompt', asset.get('text', ''))}, "
+        "fluid 3D character animation, natural physics, expressive facial acting, smooth cinema camera"
     )
+    # neg_prompt = (
+    #     "photorealistic, live action, morphing face, melted features, extra limbs, jittery, "
+    #     "blurry, text, letters, watermark, low quality, static freeze frame"
+    # )
     neg_prompt = (
-        "cartoon, 3d animation, plastic, morphing, distorted face, extra limbs, jittery, "
-        "blurry, watermark, text, low quality, static freeze frame"
+        "photorealistic, live action, morphing face, melted features, extra limbs, spawning new people, "
+        "jittery, blurry, text, letters, watermark, low quality, static freeze frame"
     )
 
-    print(f"[LTX-Video] Animating Scene {scene_index} ({num_frames} frames @ {ltx_w}x{ltx_h})...")
+
+    print(f"[Wan 2.2] Animating Scene {scene_index} ({num_frames} frames @ {wan_w}x{wan_h})...")
     generator = torch.Generator(device="cuda").manual_seed(100 + scene_index)
     with torch.inference_mode():
         result = pipe(
             image=init_image,
             prompt=motion_prompt,
             negative_prompt=neg_prompt,
-            width=ltx_w,
-            height=ltx_h,
+            width=wan_w,
+            height=wan_h,
             num_frames=num_frames,
-            num_inference_steps=12,
-            guidance_scale=2.5,
+            num_inference_steps=20,
+            guidance_scale=5.0,
             generator=generator,
         )
-
     raw_frames = result.frames[0]
 
-    # Upscale cleanly to 768x1344 HD and burn viral captions onto every frame
     caption_text = asset.get("text", "")
     final_np_frames = []
-    for pil_frame in raw_frames:
+    for frame in raw_frames:
+        if isinstance(frame, np.ndarray):
+            if frame.dtype != np.uint8:
+                frame = np.clip(frame * 255.0, 0, 255).astype(np.uint8)
+            pil_frame = Image.fromarray(frame)
+        else:
+            pil_frame = frame
         hd_frame = pil_frame.convert("RGB").resize((768, 1344), Image.Resampling.LANCZOS)
         hd_frame = draw_viral_captions_on_pil(hd_frame, caption_text)
         final_np_frames.append(np.array(hd_frame))
 
     clip = ImageSequenceClip(final_np_frames, fps=fps)
-    # Match exact voiceover duration cleanly
     if clip.duration < duration:
         speed_factor = clip.duration / max(duration, 0.1)
         clip = clip.with_speed_scaled(factor=speed_factor)
@@ -221,7 +233,7 @@ def animate_keyframe_with_ltx(asset: dict, duration: float, scene_index: int) ->
 
 
 def compile_final_video(scenes_assets, sfx_map, output_mp4_path):
-    """Generates live-action video clips from keyframes and compiles the final Short."""
+    """Generates 3D animated clips via Wan 2.2 I2V and compiles the final Short."""
     unload_diffusion_pipeline()
     video_clips = []
     open_audio_clips = []
@@ -238,13 +250,13 @@ def compile_final_video(scenes_assets, sfx_map, output_mp4_path):
         else:
             final_audio = voice_clip
 
-        scene_clip = animate_keyframe_with_ltx(asset, duration=voice_clip.duration, scene_index=i)
+        scene_clip = animate_keyframe_with_wan(asset, duration=voice_clip.duration, scene_index=i)
         scene_clip = scene_clip.with_audio(final_audio)
         video_clips.append(scene_clip)
 
-    unload_ltx_video_pipeline()
+    unload_wan_video_pipeline()
 
-    print(f"[Compiler] Exporting final 24 FPS HD Live-Action MP4 to {output_mp4_path}...")
+    print(f"[Compiler] Exporting final 24 FPS HD 3D Animated MP4 to {output_mp4_path}...")
     final_video = concatenate_videoclips(video_clips, method="chain")
 
     if os.path.exists("bg_music.mp3") and os.path.getsize("bg_music.mp3") > 5000 and final_video.audio is not None:
